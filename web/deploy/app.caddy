@@ -1,0 +1,23 @@
+# /opt/zqash/etc/app.caddy: static files of the app, it has no server of its own. There is no request log on purpose.
+# Imported inside the app.zqash.xyz block:  import /opt/zqash/etc/app.caddy
+# /api and /admin are served by panel.caddy, this file does not touch their headers.
+encode zstd gzip
+@worker path /worker/*
+@page not path /worker/* /api/* /admin*
+# Account workers: only the relayer and the Solana node. Sign-in and any other addresses are unreachable from here.
+header @worker Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://relay.zqash.xyz https://api.devnet.solana.com"
+header @page Content-Security-Policy "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+# When sign-in goes through Privy, replace the @page line with this one. It does not affect the workers.
+# header @privy Content-Security-Policy "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self' https://auth.privy.io https://explorer-api.walletconnect.com; frame-src https://auth.privy.io; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+header @page X-Frame-Options DENY
+header @page Permissions-Policy "camera=(), microphone=(), geolocation=()"
+header @page Strict-Transport-Security "max-age=31536000"
+@hashed path /assets/* /worker/*
+@plain not path /assets/* /worker/* /api/* /admin*
+header @hashed Cache-Control "public, max-age=31536000, immutable"
+header @plain Cache-Control "no-cache"
+handle {
+	root * /opt/zqash/web/current
+	try_files {path} {path}.html
+	file_server
+}

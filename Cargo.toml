@@ -1,0 +1,9 @@
+[workspace]
+resolver = "2"
+members = ["crates/core", "crates/prover"]
+exclude = ["program", "crates/harness", "crates/wasm", "packages"]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

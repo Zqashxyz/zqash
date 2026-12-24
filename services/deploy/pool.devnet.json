@@ -1,0 +1,13 @@
+{
+  "cluster": "devnet",
+  "genesis": "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG",
+  "program": "DbzKu3e4ZiZzpGFxwfVj7MZV7ST2JR4hCLCtdyWUBeAo",
+  "pool": "H49SguiM58QN5SYmsREWsDEWKz6JujrkEzhedZcJD4EE",
+  "tree": "6cuCGWEzu7nMurFfLtnWbJKxS7ZWVm68xVej6ux6JBPJ",
+  "mints": [
+    "8jVmnXHLpTBZ7aMTjwx1iL5RDVVoqZqqaKjGWSYaavq1"
+  ],
+  "depositFeeBps": 20,
+  "params": 2,
+  "testRate": 126
+}

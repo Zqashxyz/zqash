@@ -1,0 +1,65 @@
+import type { Transaction } from "@solana/web3.js";
+import type { SeenEvent } from "./events.ts";
+import type { TokenAccount } from "./solana.ts";
+import type { Statement, Witness } from "./statement.ts";
+import type { SpentTicket } from "./tickets.ts";
+
+/** Public pool data: the same for everyone, as a whole. The service must not learn which part is ours. */
+export interface Feed {
+  events(from: number): Promise<SeenEvent[]>;
+}
+/** The proof is computed in the browser (WASM). */
+export interface Prover {
+  readonly params: number;
+  prove(w: Witness, s: Statement): Promise<Uint8Array>;
+}
+export interface RelayInfo {
+  relayer: string;
+  /** fee by asset number, in its smallest units. The same for everyone */
+  fee: Record<number, bigint>;
+}
+export type RelayStatus = { state: "unknown" | "queued" | "sent" } | { state: "rejected"; reason: string };
+/** The relayer sees only the public part. Sending is idempotent by nf1. */
+export interface Relay {
+  info(): Promise<RelayInfo>;
+  /** owner: for a token withdrawal to an address whose token account is in recipient. The relayer creates it if it does not exist.
+   *  notBefore: unix, seconds. Sending again with an earlier time speeds up the issue. */
+  submit(job: { statement: Statement; proof: Uint8Array; notBefore: number; owner?: string; ticket?: SpentTicket }): Promise<void>;
+  status(nf1: string): Promise<RelayStatus>;
+  /** A request to refund an expired order. Anyone on the network can do it. */
+  refund(nf1: string): Promise<void>;
+}
+export interface Chain {
+  blockhash(): Promise<{ blockhash: string; lastValidBlockHeight: number }>;
+  blockHeight(): Promise<number>;
+  balance(address: string): Promise<bigint>;
+  tokenAccounts(owner: string): Promise<TokenAccount[]>;
+  /** Sending the same signed transaction again is safe. */
+  send(raw: Uint8Array): Promise<void>;
+  status(signature: string): Promise<"ok" | "failed" | "unknown">;
+  priority(): Promise<number>;
+}
+/** The main wallet of the user: a wallet adapter now, Privy later. */
+export interface MainWallet {
+  address: string;
+  sign(tx: Transaction): Promise<Transaction>;
+}
+export interface Quotes {
+  /** Minimum SOL received for this much ZEC if filled in delay seconds. */
+  minOut(amountIn: bigint, delay: number): Promise<bigint>;
+}
+/** A fee below the regular one: the tier service co-signs the deposit. It sees only what goes on chain anyway. */
+export interface Discount {
+  /** fee_signer of the pool */
+  signer(): Promise<string>;
+  /** The full transaction without signatures. The answer is a 64-byte signature, the service cannot change the transaction itself. */
+  sign(tx: Uint8Array): Promise<Uint8Array>;
+}
+export interface Ports {
+  feed: Feed;
+  prover: Prover;
+  relay: Relay;
+  chain: Chain;
+  quotes: Quotes;
+  discount?: Discount;
+}

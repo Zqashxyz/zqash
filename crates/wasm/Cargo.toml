@@ -1,0 +1,27 @@
+[package]
+name = "zqash-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Zqash prover for the browser"
+
+[lib]
+crate-type = ["cdylib"]
+
+[features]
+# Sets for measurements and the ready witness `sample`.
+bench = ["zqash-core/bench-sets", "zqash-prover/bench-sets"]
+
+[dependencies]
+zqash-core = { path = "../core" }
+zqash-prover = { path = "../prover" }
+p3-field = "=0.8.0"
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

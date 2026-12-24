@@ -1,0 +1,41 @@
+[package]
+name = "zqash-program"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Zqash private account program"
+
+[lib]
+name = "zqash"
+crate-type = ["cdylib"]
+
+[features]
+# Which proof sets the program accepts. Decided at build time: the pool admin cannot change it.
+#   no features:   1 and 2, this is the devnet program
+#   set3:          1, 2 and 3
+#   mainnet:       3 only (110+ bits), the others are rejected with code 112
+set3 = []
+mainnet = []
+# For measurements only: instruction 200 verifies a proof without moving money, plus sets that are not for real use.
+bench = ["zqash-core/bench-sets", "set3"]
+# Print CU by part (every measurement costs about 100 CU).
+profile = ["bench"]
+
+[dependencies]
+zqash-core = { path = "../crates/core" }
+zqash-order = { path = "../packages/swap/order" }
+pinocchio = { version = "=0.12.0", features = ["cpi"] }
+pinocchio-system = "=0.7.1"
+pinocchio-token = "=0.9.0"
+
+[workspace]
+
+[lints.rust]
+unexpected_cfgs = { level = "allow" }
+
+[profile.release]
+opt-level = 2
+lto = "fat"
+codegen-units = 1
+# All money arithmetic in the program uses checked_*; in the field code overflow is ruled out by bounds.
+overflow-checks = false

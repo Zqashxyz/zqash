@@ -1,0 +1,41 @@
+# /opt/zqash/panel/compose.yml. Tiers and the admin panel: separate from the relayer so that releasing one does not touch the other.
+# The tier service does not see relayer data, the admin panel does not see keys.
+name: zqash-panel
+x-service: &service
+  image: node:24-slim
+  user: "1000:1000"
+  network_mode: host
+  restart: always
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 700m
+  env_file: [/opt/zqash/etc/services.env, /opt/zqash/etc/panel.env]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+services:
+  tiers:
+    <<: *service
+    command: ["node", "--disable-warning=ExperimentalWarning", "/panel/current/tiers.mjs"]
+    volumes:
+      - "/opt/zqash/panel:/panel:ro"
+      - "/opt/zqash/etc/pool.json:/etc/zqash/pool.json:ro"
+      - "/opt/zqash/data/tiers:/data"
+      - "/opt/zqash/data/settings:/settings:ro"
+      - "/opt/zqash/data/status:/status"
+      - "/opt/zqash/keys/tiers:/keys"
+      - "/opt/zqash/keys/tickets:/tickets:ro"
+  admin:
+    <<: *service
+    command: ["node", "--disable-warning=ExperimentalWarning", "/panel/current/admin.mjs"]
+    volumes:
+      - "/opt/zqash/panel:/panel:ro"
+      - "/opt/zqash/etc/pool.json:/etc/zqash/pool.json:ro"
+      - "/opt/zqash/data/admin:/data"
+      - "/opt/zqash/data/settings:/settings"
+      - "/opt/zqash/data/status:/status"
+      - "/opt/zqash/data/background:/background"
+      - "/opt/zqash/keys/admin:/password:ro"

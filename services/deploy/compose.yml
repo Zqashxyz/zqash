@@ -1,0 +1,56 @@
+# /opt/zqash/compose.yml. Does not touch system settings of the server: everything is inside /opt/zqash.
+# Each service sees only its own key and its own data.
+name: zqash
+x-service: &service
+  image: node:24-slim
+  user: "1000:1000"
+  network_mode: host
+  restart: always
+  read_only: true
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 1200m
+  env_file: /opt/zqash/etc/services.env
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+services:
+  indexer:
+    <<: *service
+    command: ["node", "--disable-warning=ExperimentalWarning", "/services/current/indexer.mjs"]
+    volumes:
+      - "/opt/zqash/services:/services:ro"
+      - "/opt/zqash/data/status:/status"
+      - "/opt/zqash/etc/pool.json:/etc/zqash/pool.json:ro"
+      - "/opt/zqash/data/feed:/data/feed"
+  relayer:
+    <<: *service
+    command: ["node", "--disable-warning=ExperimentalWarning", "/services/current/relayer.mjs"]
+    volumes:
+      - "/opt/zqash/services:/services:ro"
+      - "/opt/zqash/etc/pool.json:/etc/zqash/pool.json:ro"
+      - "/opt/zqash/data/relay:/data"
+      - "/opt/zqash/keys/relayer:/keys"
+      - "/opt/zqash/keys/tickets:/tickets:ro"
+      - "/opt/zqash/data/settings:/settings:ro"
+      - "/opt/zqash/data/status:/status"
+  filler:
+    <<: *service
+    command: ["node", "--disable-warning=ExperimentalWarning", "/services/current/filler.mjs"]
+    volumes:
+      - "/opt/zqash/services:/services:ro"
+      - "/opt/zqash/etc/pool.json:/etc/zqash/pool.json:ro"
+      - "/opt/zqash/data/feed:/data/feed"
+      - "/opt/zqash/keys/filler:/keys"
+      - "/opt/zqash/data/status:/status"
+  background:
+    <<: *service
+    command: ["node", "--disable-warning=ExperimentalWarning", "/services/current/background.mjs"]
+    volumes:
+      - "/opt/zqash/services:/services:ro"
+      - "/opt/zqash/etc/pool.json:/etc/zqash/pool.json:ro"
+      - "/opt/zqash/data/background:/data/background"
+      - "/opt/zqash/keys/background:/keys"
+      - "/opt/zqash/data/status:/status"

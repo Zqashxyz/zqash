@@ -1,0 +1,24 @@
+# relay.zqash.xyz: a separate address without sign-in. There is no request log on purpose.
+# The global block needs log default { exclude http.log.error }: otherwise Caddy writes the visitor IP on a 502.
+# Connected by one line in /etc/caddy/Caddyfile:  import /opt/zqash/etc/relay.caddy
+relay.zqash.xyz {
+	import security
+	handle_path /feed/* {
+		root * /opt/zqash/data/feed
+		header Access-Control-Allow-Origin *
+		header Cache-Control "no-cache"
+		encode zstd gzip
+		file_server
+	}
+	handle {
+		request_body {
+			max_size 200KB
+		}
+		reverse_proxy 127.0.0.1:8710 {
+			header_up -Cookie
+			header_up -User-Agent
+			header_up -Referer
+			header_up -Authorization
+		}
+	}
+}

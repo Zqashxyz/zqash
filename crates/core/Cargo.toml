@@ -1,0 +1,16 @@
+[package]
+name = "zqash-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Zqash notes, statement and STARK verifier (no_std)"
+
+[features]
+# Parameter sets for measurements only. Not part of the program.
+bench-sets = []
+
+[target.'cfg(not(target_os = "solana"))'.dependencies]
+sha2 = { version = "0.10", default-features = false }
+
+[lints.rust]
+unexpected_cfgs = { level = "allow" }

@@ -1,0 +1,35 @@
+# /etc/caddy/Caddyfile. Caddy gets the certificates itself, the domains must already point to the server.
+# Another domain: all files where it must be replaced are listed in deploy/README.md, step 2.
+{
+	# Otherwise Caddy logs the visitor IP on a 502 error.
+	log default {
+		exclude http.log.error
+	}
+}
+(security) {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		# The site is closed to search engines before launch. Remove this line at launch.
+		X-Robots-Tag "noindex, nofollow"
+		-Server
+	}
+}
+# Landing page. An empty answer until it exists.
+zqash.xyz {
+	import security
+	respond "" 204
+}
+app.zqash.xyz {
+	import security
+	import /opt/zqash/etc/panel.caddy
+	import /opt/zqash/etc/app.caddy
+	respond "" 204
+}
+www.zqash.xyz {
+	redir https://zqash.xyz{uri} 301
+}
+www.app.zqash.xyz {
+	redir https://app.zqash.xyz{uri} 301
+}
+import /opt/zqash/etc/relay.caddy

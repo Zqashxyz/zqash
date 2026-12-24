@@ -1,0 +1,8 @@
+P1: bytes 77024..80636, exit 1127916..1151546 CU, order 1134231..1157997 CU, in 1 tx, tx per operation 24
+P2: bytes 86452..89580, exit 1236239..1261038 CU, order 1244652..1273380 CU, in 1 tx, tx per operation 26
+P3: bytes 89852..93236, exit 1249387..1273287 CU, order 1256843..1279838 CU, in 1 tx, tx per operation 27
+L4: bytes 94112..98488, exit 1345204..1376172 CU, order 1347915..1391628 CU, in 1 tx, tx per operation 28
+L5M110: bytes 97388..100100, exit 1348208..1369694 CU, order 1354688..1384173 CU, in 1 tx, tx per operation 29
+L4M110: bytes 108392..113596, exit 1490471..1533427 CU, order 1490995..1540040 CU, does NOT fit in 1.4M, tx per operation 32
+Q128: bytes 116216..122168, exit 3408142..3460298 CU, order 3436413..3467034 CU, does NOT fit in 1.4M, tx per operation 35
+Q160: bytes 144784..150368, exit 3939442..3980619 CU, order 3928906..3984782 CU, does NOT fit in 1.4M, tx per operation 42

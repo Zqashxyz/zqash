@@ -1,0 +1,22 @@
+{
+  "name": "@zqash/swap",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@noble/hashes": "^2.5.1",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0"
+  },
+  "devDependencies": {
+    "@solana/kit": "^8.7.0",
+    "@types/node": "^26.6.12",
+    "litesvm": "^1.6.5",
+    "typescript": "^5.9.3"
+  }
+}

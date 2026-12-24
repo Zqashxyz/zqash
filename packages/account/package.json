@@ -1,0 +1,27 @@
+{
+  "name": "@zqash/account",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "@noble/curves": "^2.5.2",
+    "@noble/hashes": "^2.5.1",
+    "@scure/base": "^2.5.1",
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.99.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.28.2",
+    "litesvm": "^1.6.5",
+    "playwright-core": "^1.66.1",
+    "typescript": "^5.9.3"
+  }
+}

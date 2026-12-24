@@ -1,0 +1,25 @@
+# Security
+
+**No external audit has been done.** Zqash runs on devnet only. Do not use this code with real money.
+
+## Report a problem
+
+Use **Security, Report a vulnerability** on the GitHub page of this repository. Please do not open a public issue and do not test against other people's accounts.
+
+Useful in a report: what an attacker gains, the steps, and a transaction or a test that shows it.
+
+## What matters most
+
+1. Taking money out of the pool that is not yours: a forged proof, a double spend, a wrong payout.
+2. Linking a fresh wallet to the main wallet or to an account.
+3. The account key leaving the browser.
+4. Money that gets stuck.
+
+## Known limits
+
+- The upgrade key of the program belongs to the team.
+- The proof has about 100 proven bits against a classical computer. Against a quantum computer we estimate about half of that.
+- A malicious script or extension on the page can ask the app for anything the user can.
+- The relayer sees the address of a fresh wallet when it sends the payout. It does not learn which account it belongs to.
+- The number of active wallets per tier is kept by the site, not by the program: a custom client can go around it. This does not put money at risk.
+- ZEC on Solana is a bridged token. Its safety depends on the bridge.

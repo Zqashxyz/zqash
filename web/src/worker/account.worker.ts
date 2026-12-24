@@ -1,0 +1,295 @@
+// The account key lives only here. The page where sign-in runs gets addresses and amounts, but neither the key nor the notes.
+import "./buffer.ts";
+import { AccountLayout, getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { PublicKey, Transaction } from "@solana/web3.js";
+import { Account, AccountKey, SOL, ZEC, decode, encode, exportKeyFile, exportWalletBase58, importKeyFile, isFinal, planSweep, vaultAddress, type MainWallet, type Op } from "../../../packages/account/src/index.ts";
+import { DeviceVault, IdbStore, openDb, tabLock } from "../../../packages/account/src/browser.ts";
+import { HttpFeed, HttpQuotes, HttpRelay, Rpc, RpcChain, poolConfig, wasmProver } from "../../../services/client/index.ts";
+import wasmUrl from "../../../crates/wasm/js/zqash_prover.wasm?url";
+import { config } from "../config.ts";
+import { Terms } from "../token/worker.ts";
+import type { Commands, FromWorker, HistoryView, OpView, Step, ToWorker, View, WalletView } from "../protocol.ts";
+import { problemOf } from "./problem.ts";
+
+const send = (m: FromWorker) => postMessage(m);
+const file = config.pool, pool = poolConfig(file);
+const chain = new RpcChain(new Rpc(config.rpc), { priority: file.cluster === "mainnet" ? "auto" : 0 });
+const relay = new HttpRelay(config.relay), feed = config.relay + "/feed", quotes = new HttpQuotes(feed);
+
+// Proof: a new worker every time
+let compiled: Promise<WebAssembly.Module> | undefined;
+const wasm = () => (compiled ??= WebAssembly.compileStreaming(fetch(wasmUrl)).catch((e) => ((compiled = undefined), Promise.reject(e))));
+async function prove(job: object): Promise<Uint8Array> {
+  const module = await wasm(), w = new Worker(new URL("./prover.worker.ts", import.meta.url), { type: "module" });
+  try {
+    return await new Promise((ok, no) => {
+      w.onmessage = (e) => (e.data.proof ? ok(e.data.proof) : no(new Error(e.data.error)));
+      w.onerror = () => no(new Error("prover"));
+      w.postMessage({ module, job });
+    });
+  } finally {
+    w.terminate();
+  }
+}
+// The port expects a synchronous prover but is async itself: the promise passes through it.
+const prover = wasmProver({ prove: prove as unknown as (a: object) => Uint8Array }, file.params);
+
+// Account
+let vault: DeviceVault, store: IdbStore;
+let key: AccountKey | null = null, account: Account | null = null;
+let seen = new Set<string>(), relayFee: Record<number, bigint> = {}, online = true, synced = false, visible = true;
+const balances = new Map<string, bigint>();
+
+async function open(k: AccountKey, restored: boolean) {
+  const a = await Account.open({ key: k, pool, store, ports: { feed: new HttpFeed(feed), prover, relay, chain, quotes, discount: terms.tiers }, lock: tabLock, depositFeeBps: file.depositFeeBps }, restored);
+  await terms.open(k, a, pool, store, tabLock);
+  key = k;
+  account = a;
+  push();
+  void loop();
+}
+function need() {
+  if (!account || !key) throw new Error("no-wallet");
+  return { a: account, k: key };
+}
+const readKey = async (s: File | string) => (typeof s === "string" ? s : s.size > 10_000 ? "" : s.text());
+
+// Signature by the main wallet: we ask the page, only a finished public transaction goes there
+let asked = 0;
+const asks = new Map<number, (m: { tx?: Uint8Array; error?: string }) => void>();
+async function askPage(m: (n: number) => FromWorker): Promise<Uint8Array> {
+  const n = ++asked, r = await new Promise<{ tx?: Uint8Array; error?: string }>((ok) => (asks.set(n, ok), send(m(n))));
+  asks.delete(n);
+  if (!r.tx) throw new Error("declined");
+  return r.tx;
+}
+const askTx = (from: string, tx: Uint8Array) => askPage((sign) => ({ sign, tx, from }));
+const terms = new Terms({ chain, relay: config.relay, signTx: askTx, signMessage: (from, message) => askPage((signMessage) => ({ signMessage, message, from })) });
+const mainWallet = (address: string): MainWallet => ({
+  address,
+  async sign(tx) {
+    return Transaction.from(await askTx(address, new Uint8Array(tx.serialize({ requireAllSignatures: false, verifySignatures: false }))));
+  },
+});
+
+// What the page sees
+const STEP: Record<Op["state"], Step> = { planned: "proof", signing: "wallet", signed: "adding", waiting: "proof", proved: "sending", sent: "sending", ordered: "swapping", done: "done", refunded: "refunded", cancelled: "cancelled", superseded: "cancelled" };
+const now = () => Math.floor(Date.now() / 1000);
+function opView(o: Op): OpView {
+  const s = "outs" in o ? o : null, d = "want" in o ? o : null;
+  let step = STEP[o.state];
+  if (o.kind === "deposit" && o.state === "planned") step = "wallet";
+  // The wallet window closed together with the tab: we wait to see whether that transaction was sent anyway.
+  if (o.state === "signing" && !asks.size) step = "checking";
+  if (o.kind === "return" && !isFinal(o)) step = "adding";
+  if (s && (o.state === "sent" || o.state === "proved") && s.notBefore > now()) step = "scheduled";
+  return {
+    id: o.id, kind: o.kind, step, asset: o.asset, amount: (d ? (d.amount ?? d.want) : o.amount) ?? 0n,
+    ...(s?.amountOut !== undefined && { amountOut: s.amountOut }), ...(s?.to && { to: s.to }), ...(d && { from: d.from }),
+    ...(o.walletIndex !== undefined && { walletIndex: o.walletIndex }), notBefore: s?.notBefore ?? 0,
+    ...(o.error && !isFinal(o) && { problem: problemOf(o.error) }),
+    canCancel: s ? !isFinal(o) && (!s.submitted || o.state === "waiting") : o.state === "planned",
+    createdAt: o.createdAt, ...(o.signature && { signature: o.signature }), seen: seen.has(o.id),
+  };
+}
+function view(a: Account): View {
+  const h = a.history, history: HistoryView[] = [];
+  for (const x of h) {
+    if (x.type === "internal") continue;
+    history.push({
+      type: x.order?.status === "refunded" ? "refund" : x.type, asset: x.asset, amount: x.amount, signature: x.signature, time: x.time,
+      ...(x.order?.amountOut !== undefined && { amountOut: x.order.amountOut }), ...(x.address && { address: x.address }), ...(x.walletIndex !== undefined && { walletIndex: x.walletIndex }),
+    });
+  }
+  const wallets = a.wallets.flatMap((w): WalletView[] => {
+    const mine = h.filter((x) => x.walletIndex === w.index), issue = mine.find((x) => x.type === "issue"), balance = balances.get(w.address);
+    if (issue?.order?.status === "refunded") return [];
+    const back = mine[0]?.type === "return" && (balance ?? 0n) < 1_000_000n;
+    return [{ index: w.index, address: w.address, state: back ? "returned" : w.funded ? "active" : "coming", ...(balance !== undefined && { balance }), issued: issue?.order?.amountOut ?? (issue?.order ? 0n : (issue?.amount ?? 0n)), time: issue?.time ?? 0 }];
+  });
+  const t = terms.view;
+  return {
+    ...(t && { terms: t }), backedUp: a.backedUp, synced, online, relayFee, history, wallets: wallets.reverse(),
+    balance: { [SOL]: a.balance(SOL), [ZEC]: a.balance(ZEC) },
+    ops: a.operations.filter((o) => !isFinal(o) || o.createdAt > now() - 86_400).map(opView).reverse(),
+  };
+}
+let last = "";
+function push() {
+  const v = account && view(account), s = v ? new TextDecoder().decode(encode(v)) : "null";
+  if (s === last) return;
+  last = s;
+  send({ view: v });
+}
+
+// Progress of operations
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function tick(main: MainWallet | null = null) {
+  const a = account;
+  if (!a) return false;
+  const watch = setInterval(push, 200);
+  try {
+    const more = await a.tick(main);
+    online = synced = true;
+    return more;
+  } catch {
+    online = false;
+    return true;
+  } finally {
+    clearInterval(watch);
+    push();
+  }
+}
+let looping = false, wake = () => {};
+async function loop() {
+  if (looping) return;
+  looping = true;
+  for (let n = 0; account; n++) {
+    const more = await tick();
+    if (!relayFee[SOL]) relayFee = await relay.info().then((x) => x.fee, () => ({}));
+    if (visible && n % 4 === 0) await refresh();
+    if (visible) await terms.refresh().then(() => terms.sync(balances)).catch(() => {});
+    push();
+    await Promise.race([sleep(!visible ? 20_000 : more ? 2500 : 8000), new Promise<void>((r) => (wake = r))]);
+  }
+  looping = false;
+}
+/** One by one: a joint request would show the node that these wallets are linked. */
+async function refresh() {
+  if (!account) return;
+  for (const w of view(account).wallets.filter((x) => x.state === "active").slice(0, 30)) {
+    try {
+      balances.set(w.address, await chain.balance(w.address));
+    } catch {
+      return;
+    }
+  }
+}
+/** The intention is recorded: show it and wake the loop. */
+const go = <T>(x: T) => (push(), wake(), x);
+
+type Impl = { [K in keyof Commands]: (...a: Parameters<Commands[K]>) => Promise<ReturnType<Commands[K]>> };
+const commands: Impl = {
+  async boot() {
+    const db = await openDb();
+    vault = new DeviceVault(db);
+    store = new IdbStore(db);
+    const s = await store.get("seen"), k = await vault.load();
+    if (s) seen = new Set(decode<string[]>(s));
+    if (k) await open(k, false);
+    return { hasKey: !!k };
+  },
+  create: () =>
+    tabLock("vault", async () => {
+      const have = await vault.load(), k = have ?? AccountKey.generate();
+      if (!have) await vault.save(k);
+      await open(k, false);
+    }),
+  keyFile: async (password) => URL.createObjectURL(new Blob([exportKeyFile(need().k, password || undefined)], { type: "application/json" })),
+  keyText: async () => need().k.toString(),
+  async confirmBackup(source, password) {
+    await need().a.confirmBackup(await readKey(source), password);
+    push();
+  },
+  async restore(source, password) {
+    const k = importKeyFile(await readKey(source), password);
+    await tabLock("vault", async () => {
+      const have = await vault.load();
+      if (have && have.toString() !== k.toString()) throw new Error("has-account");
+      if (!have) await vault.save(k);
+      await open(k, true);
+    });
+  },
+  async deposit(asset, amount, from) {
+    const id = await need().a.deposit(asset, amount, from, terms.feeFor(from));
+    push();
+    return id;
+  },
+  async sign(id, from) {
+    const { a } = need();
+    if (a.operations.find((o) => o.id === id)?.failures) await a.retry(id);
+    // Wallet tickets: a new user sees the sign-in window once. Declined or the service is silent: this does not block the deposit.
+    await terms.beforeDeposit(from);
+    await tick(mainWallet(from));
+    wake();
+  },
+  issue: async (asset, amount, delay) => go(await need().a.issue(asset, amount, delay, await terms.ticket())),
+  sendBack: async (index) => go(await need().a.sendBack(index)),
+  async terms(wallet) {
+    await terms.setWallet(wallet);
+    push();
+  },
+  async signIn(wallet) {
+    await terms.prepare(wallet);
+    push();
+  },
+  buyQuote: (lamports) => terms.tiers.quote(lamports),
+  async buy(lamports, minOut, wallet) {
+    const signature = await terms.buy(lamports, minOut, wallet);
+    push();
+    return signature;
+  },
+  withdraw: async (asset, amount, to, delay) => go(await need().a.withdraw(asset, amount, to, { delay })),
+  hurry: async (id) => go(await need().a.hurry(id)),
+  retry: async (id) => go(await need().a.retry(id)),
+  cancel: async (id) => go(await need().a.cancel(id)),
+  async seen(id) {
+    seen = new Set([...seen, id].slice(-200));
+    await store.put({ seen: encode([...seen]) });
+    push();
+  },
+  max: async (asset) => need().a.maxSpend(asset),
+  quote: async (amount) => quotes.minOut(amount),
+  async mainBalance(address) {
+    const [sol, zec] = await chain.accounts([address, getAssociatedTokenAddressSync(pool.mints[0]!, new PublicKey(address), true)]);
+    return { [SOL]: sol?.lamports ?? 0n, [ZEC]: zec ? AccountLayout.decode(zec.data).amount : 0n };
+  },
+  walletSecret: async (index) => exportWalletBase58(need().a.walletKey(index)),
+  async inspect(index) {
+    const { address } = need().a.walletKey(index), sol = await chain.balance(address);
+    balances.set(address, sol);
+    const p = planSweep(new PublicKey(address), await chain.tokenAccounts(address));
+    push();
+    return { sol, extra: p.close.reduce((x, c) => x + c.lamports, 0n), tokens: p.keep.map((t) => ({ mint: t.mint.toBase58(), amount: t.amount })) };
+  },
+  async trace(index) {
+    const { a } = need(), { address } = a.walletKey(index), all = new Set<string>();
+    const mains = [...new Set(a.history.filter((x) => x.type === "deposit" && x.address).map((x) => x.address!))];
+    // The main wallet does not get into the request: we look for it here, in the answer.
+    const list = await chain.rpc.call<{ signature: string }[]>("getSignaturesForAddress", [address, { limit: 10, commitment: "confirmed" }]);
+    if (!list.length) throw new Error("retrying");
+    for (const s of list) {
+      const t = await chain.rpc.call("getTransaction", [s.signature, { commitment: "confirmed", encoding: "json", maxSupportedTransactionVersion: 1 }]);
+      if (!t) throw new Error("retrying");
+      for (const k of [...t.transaction.message.accountKeys, ...(t.meta?.loadedAddresses?.writable ?? []), ...(t.meta?.loadedAddresses?.readonly ?? [])]) all.add(k);
+    }
+    return { transactions: list.length, addresses: all.size, fromPool: all.has(vaultAddress(pool, SOL).toBase58()), mains, found: mains.some((m) => all.has(m)) };
+  },
+  async forget() {
+    if (!need().a.backedUp) throw new Error("backup-first");
+    key = account = null;
+    terms.close();
+    await vault.forget();
+    balances.clear();
+    seen.clear();
+    synced = false;
+    push();
+    wake();
+  },
+};
+
+onmessage = async (e: MessageEvent<ToWorker>) => {
+  const m = e.data;
+  if ("visible" in m) {
+    visible = m.visible;
+    if (visible) wake();
+    return;
+  }
+  if ("signed" in m) return asks.get(m.signed)?.(m);
+  try {
+    send({ id: m.id, ok: await (commands[m.cmd] as (...a: unknown[]) => Promise<unknown>)(...m.args) });
+  } catch (x) {
+    // Only the reason code goes out: the error text could contain data.
+    send({ id: m.id, error: problemOf(x instanceof Error ? x.message : "") });
+  }
+};

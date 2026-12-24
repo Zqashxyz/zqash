@@ -1,0 +1,7 @@
+.tiers { overflow-x: auto; }
+.tiers table { width: 100%; border-collapse: collapse; font-size: 15px; line-height: 22px; font-variant-numeric: tabular-nums; }
+.tiers th, .tiers td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); font-weight: 400; vertical-align: bottom; }
+.tiers thead th { font-size: 14px; line-height: 18px; color: var(--muted); }
+.tiers tbody th { font-weight: 600; }
+.tiers [aria-current] th::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 8px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 1.500px var(--ink); }
+.buy { display: grid; gap: 16px; padding-top: 8px; }

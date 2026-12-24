@@ -1,0 +1,14 @@
+[package]
+name = "zqash-test-prover"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+zqash-prover = { path = "../../../../crates/prover" }
+zqash-core = { path = "../../../../crates/core" }
+
+[workspace]
+
+[profile.release]
+opt-level = 3

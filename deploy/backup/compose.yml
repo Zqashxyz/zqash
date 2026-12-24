@@ -1,0 +1,27 @@
+# /opt/zqash/backup/compose.yml. Copies are in /opt/zqash/backups, root access only. The container has no network.
+name: zqash-backup
+services:
+  backup:
+    image: node:24-slim
+    user: "0:0"
+    network_mode: none
+    restart: always
+    read_only: true
+    # It can read the files of others but not change them: folders are mounted read-only.
+    cap_drop: ["ALL"]
+    cap_add: ["DAC_READ_SEARCH"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 300m
+    tmpfs: ["/tmp:mode=700,size=256m"]
+    command: ["node", "--disable-warning=ExperimentalWarning", "/backup/backup.mjs"]
+    volumes:
+      - "/opt/zqash/backup:/backup:ro"
+      - "/opt/zqash/etc:/src/etc:ro"
+      - "/opt/zqash/keys:/src/keys:ro"
+      - "/opt/zqash/data:/src/data:ro"
+      - "/opt/zqash/backups:/backups"
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"

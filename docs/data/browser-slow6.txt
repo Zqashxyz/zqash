@@ -1,0 +1,9 @@
+Chrome/158.0.8127.88 | wasm 882541 bytes | CPU slowdown 6
+P1 {"set":1,"bytes":80316,"ok":true,"ms":[7395,7513,6456,6148,5987],"memMB":140,"median":6456}
+L4 {"set":101,"bytes":97720,"ok":true,"ms":[2078,1694,1974,2004,2032],"memMB":36,"median":2004}
+P2 {"set":2,"bytes":89100,"ok":true,"ms":[6065,3335,2962,4230,3221],"memMB":71,"median":3335}
+P3 {"set":3,"bytes":90744,"ok":true,"ms":[6343,6302,6148,5812,6846],"memMB":140,"median":6302}
+L5M110 {"set":104,"bytes":98728,"ok":true,"ms":[3729,4043,3775,4527,3172],"memMB":71,"median":3775}
+L4M110 {"set":105,"bytes":109704,"ok":true,"ms":[2800,1630,2184,3524,1585],"memMB":36,"median":2184}
+Q128 {"set":106,"bytes":120408,"ok":true,"ms":[10884,9366,8966,8992,8962],"memMB":176,"median":8992}
+Q160 {"set":107,"bytes":146208,"ok":true,"ms":[9685,8999,9110,9165,10501],"memMB":176,"median":9165}

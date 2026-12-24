@@ -1,0 +1,25 @@
+violated in the honest trace: []
+P1 Params { id: 1, ext: 5, log_blowup: 6, queries: 28, max_log_arity: 3, log_final: 5, pow_batch: 0, pow_commit: 0, pow_query: 20 }
+  Bits { proven_ldr: 103, proven_udr: 47, conjectured: 129, bchks25: 102.35097670650008, constraints: 244, degree: 4, chunks: 8, batched: 230 }
+  plonky3: true, own verifier: Ok(()), bytes 79036, prover 916.076599ms
+P2 Params { id: 2, ext: 5, log_blowup: 5, queries: 34, max_log_arity: 3, log_final: 5, pow_batch: 0, pow_commit: 0, pow_query: 20 }
+  Bits { proven_ldr: 104, proven_udr: 52, conjectured: 130, bchks25: 103.39160569753585, constraints: 244, degree: 4, chunks: 8, batched: 230 }
+  plonky3: true, own verifier: Ok(()), bytes 88020, prover 452.549952ms
+P3 Params { id: 3, ext: 5, log_blowup: 6, queries: 33, max_log_arity: 3, log_final: 5, pow_batch: 0, pow_commit: 0, pow_query: 20 }
+  Bits { proven_ldr: 114, proven_udr: 52, conjectured: 129, bchks25: 111.66105009589721, constraints: 244, degree: 4, chunks: 8, batched: 230 }
+  plonky3: true, own verifier: Ok(()), bytes 91956, prover 814.54368ms
+L4 Params { id: 101, ext: 5, log_blowup: 4, queries: 41, max_log_arity: 3, log_final: 5, pow_batch: 0, pow_commit: 0, pow_query: 20 }
+  Bits { proven_ldr: 101, proven_udr: 57, conjectured: 131, bchks25: 101.02228357987092, constraints: 244, degree: 4, chunks: 8, batched: 230 }
+  plonky3: true, own verifier: Ok(()), bytes 98388, prover 378.280613ms
+L5M110 Params { id: 104, ext: 5, log_blowup: 5, queries: 39, max_log_arity: 3, log_final: 5, pow_batch: 0, pow_commit: 0, pow_query: 20 }
+  Bits { proven_ldr: 114, proven_udr: 57, conjectured: 130, bchks25: 110.94854108688897, constraints: 244, degree: 4, chunks: 8, batched: 230 }
+  plonky3: true, own verifier: Ok(()), bytes 100420, prover 396.575261ms
+L4M110 Params { id: 105, ext: 5, log_blowup: 4, queries: 48, max_log_arity: 3, log_final: 5, pow_batch: 0, pow_commit: 0, pow_query: 20 }
+  Bits { proven_ldr: 113, proven_udr: 63, conjectured: 131, bchks25: 111.2112744370575, constraints: 244, degree: 4, chunks: 8, batched: 230 }
+  plonky3: true, own verifier: Ok(()), bytes 112224, prover 277.901188ms
+Q128 Params { id: 106, ext: 8, log_blowup: 6, queries: 37, max_log_arity: 3, log_final: 5, pow_batch: 0, pow_commit: 0, pow_query: 20 }
+  Bits { proven_ldr: 130, proven_udr: 56, conjectured: 221, bchks25: 130.86604831988822, constraints: 244, degree: 4, chunks: 8, batched: 290 }
+  plonky3: true, own verifier: Ok(()), bytes 121688, prover 1.245007805s
+Q160 Params { id: 107, ext: 8, log_blowup: 6, queries: 47, max_log_arity: 3, log_final: 5, pow_batch: 0, pow_commit: 0, pow_query: 20 }
+  Bits { proven_ldr: 160, proven_udr: 65, conjectured: 221, bchks25: 160.82984516310125, constraints: 244, degree: 4, chunks: 8, batched: 290 }
+  plonky3: true, own verifier: Ok(()), bytes 147168, prover 1.225386747s

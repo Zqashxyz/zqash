@@ -1,0 +1,8 @@
+# /opt/zqash/etc/panel.caddy, imported inside app.zqash.xyz. There is no request log on purpose.
+handle_path /api/* {
+	reverse_proxy 127.0.0.1:8730
+}
+handle /admin* {
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:8731
+}
