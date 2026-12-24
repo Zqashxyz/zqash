@@ -122,6 +122,7 @@ export class Account {
   #s!: State;
   #tree = new Tree();
   #main: MainWallet | null = null;
+  #hurrying = new Map<string, Promise<void>>();
 
   private constructor(o: AccountOptions) {
     this.#o = o;
@@ -239,13 +240,27 @@ export class Account {
       await this.#save({ ["proof/" + id]: null });
     });
   }
-  /** The Now button: do not wait for the delay. */
-  async hurry(id: string) {
+  /** The Now button: do not wait for the delay. Safe to repeat. Resolves once the choice is recorded in the account. */
+  hurry(id: string): Promise<void> {
+    const p = this.#hurrying.get(id) ?? this.#hurry(id).finally(() => this.#hurrying.delete(id));
+    this.#hurrying.set(id, p);
+    return p;
+  }
+  /** Now was chosen and the relayer has not confirmed it yet. */
+  hurrying = (id: string) => this.#hurrying.has(id);
+  async #hurry(id: string) {
+    const waits = (o: Op | undefined): o is SpendOp => !!o && isSpend(o) && !isFinal(o) && o.state !== "ordered" && o.notBefore > 0;
+    const o = this.#s.ops.find((x) => x.id === id);
+    if (!waits(o)) return;
+    // Before the lock: a step that waits for a slow relayer may hold it for a long time. The short request leaves at once.
+    const s = o.submitted && o.statement ? await this.#o.ports.relay.hurry(hex(digestBytes(o.statement.nf1))).catch((e) => { if (e?.name === "Crash") throw e; }) : undefined;
+    const heard = s?.state === "queued" || s?.state === "sent";
     await this.#locked(async () => {
-      const o = this.#op(id);
-      if (!isSpend(o) || isFinal(o) || o.state === "ordered") return;
+      const o = this.#s.ops.find((x) => x.id === id);
+      if (!waits(o)) return;
       o.notBefore = 0;
-      if (o.state === "sent") o.state = "proved";
+      // The relayer did not confirm: the whole request goes again. By nf1 it is the same request, not a second one.
+      if (o.state === "sent" && !heard) o.state = "proved";
       await this.#save();
     });
   }

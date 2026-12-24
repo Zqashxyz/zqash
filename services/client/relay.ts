@@ -15,11 +15,11 @@ export class HttpRelay implements Relay {
   constructor(base: string) {
     this.#base = base.replace(/\/$/, "");
   }
-  async #call(path: string, body?: Uint8Array) {
+  async #call(path: string, body?: Uint8Array, keepalive = false) {
     const r = await fetch(this.#base + path, {
       method: body ? "POST" : "GET",
       ...(body && { body: body as BodyInit, headers: { "content-type": "text/plain" } }),
-      credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", signal: AbortSignal.timeout(30_000),
+      credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store", keepalive, signal: AbortSignal.timeout(30_000),
     });
     const j = (await r.json().catch(() => ({}))) as any;
     // 400: the request is invalid forever. The rest (429, 5xx) is temporary, the account retries by itself.
@@ -40,6 +40,10 @@ export class HttpRelay implements Relay {
     const reason = this.#refused.get(nf1);
     if (reason !== undefined) return { state: "rejected", reason };
     return (await this.#call("/v1/status", encode({ nf1 }))) as RelayStatus;
+  }
+  /** keepalive: the browser finishes this request even if the tab closes. A whole proof is too large for that (64 KB). */
+  async hurry(nf1: string): Promise<RelayStatus> {
+    return (await this.#call("/v1/now", encode({ nf1 }), true)) as RelayStatus;
   }
   /** The filler refunds an expired order by itself, there is nobody to ask. */
   async refund() {}

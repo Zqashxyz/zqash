@@ -63,6 +63,11 @@ export class Relayer {
     if (r.state === "rejected") return { state: "rejected", reason: r.reason ?? "" };
     return { state: r.state === "queued" ? "queued" : "sent" };
   }
+  /** Do not wait for the scheduled time. Whoever knows nf1 before it is on chain holds the request. */
+  hurry(nf1: string): RelayStatus {
+    this.#o.db.hurry(nf1, 0);
+    return this.status(nf1);
+  }
   /** Accepts a request. Rejected: cannot be fulfilled. Any other error is temporary, the client sends it again. */
   async submit(x: unknown): Promise<RelayStatus> {
     const { db, rules, chain } = this.#o, { notBefore: asked, ...job } = parseJob(x), now = unix();

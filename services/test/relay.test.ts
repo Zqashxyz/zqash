@@ -56,7 +56,7 @@ const account = await Account.open({
   key: secret, pool, store: new MemoryStore(),
   ports: {
     feed: { events: async (n) => log.slice(n) }, prover: wasmProver(wasm, 2), quotes: { minOut: async () => 1n },
-    relay: { info: async () => ({ relayer: relayer.address, fee: { 1: FEE } }), submit: async (j) => void jobs.push(j), status: async () => ({ state: "queued" }), refund: async () => {} },
+    relay: { info: async () => ({ relayer: relayer.address, fee: { 1: FEE } }), submit: async (j) => void jobs.push(j), status: async () => ({ state: "queued" }), hurry: async () => ({ state: "unknown" }), refund: async () => {} },
     chain: { blockhash: async () => ({ blockhash: base58.encode(new Uint8Array(32).fill(9)), lastValidBlockHeight: 100 }), blockHeight: async () => 1, balance: async () => 0n, tokenAccounts: async () => [], status: async () => "unknown", priority: async () => 0, send: async (b) => void (raw = b) },
   },
 }, true);
@@ -131,6 +131,14 @@ test("accept, repeat, Now; no cookies in the answer", async () => {
   assert.equal(db.active()[0]!.notBefore, job.notBefore, "it is never moved later");
   await relayer.step();
   assert.equal(db.active()[0]!.state, "queued", "the time has not come");
+  // Now: a short request with nf1 only. An unknown one changes nothing.
+  const c = new HttpRelay(url), other = "00".repeat(32);
+  assert.deepEqual(await c.hurry(other), { state: "unknown" });
+  assert.equal(db.get(other), null);
+  assert.equal((await post("/v1/now", { nf1: "x" })).code, 400);
+  assert.equal(db.active()[0]!.notBefore, job.notBefore);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await c.hurry(nf1), { state: "queued" });
+  assert.deepEqual(db.active().map((x) => [x.nf1, x.notBefore]), [[nf1, 0]], "one request, its time has come");
   // The same note under another leading nullifier: the slot is already taken.
   const twin: Statement = { ...s, nf1: s.nf2, nf2: s.nf1 };
   assert.equal((await post("/v1/submit", { ...job, statement: twin })).body.reason, "note is busy");

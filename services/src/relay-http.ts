@@ -40,7 +40,7 @@ async function body(q: IncomingMessage): Promise<Uint8Array> {
   return Buffer.concat(parts);
 }
 /** routes: extra addresses, body and answer in the same encoding. */
-export function relayServer(relayer: Pick<Relayer, "info" | "submit" | "status">, o: { behindProxy: boolean; submits: number; reads: number; routes?: Record<string, (x: any) => Promise<unknown>> }) {
+export function relayServer(relayer: Pick<Relayer, "info" | "submit" | "status" | "hurry">, o: { behindProxy: boolean; submits: number; reads: number; routes?: Record<string, (x: any) => Promise<unknown>> }) {
   const limiter = new Limiter();
   const send = (r: ServerResponse, code: number, j?: unknown) => {
     r.writeHead(code, {
@@ -59,7 +59,7 @@ export function relayServer(relayer: Pick<Relayer, "info" | "submit" | "status">
       if (route === "GET /v1/info") return send(r, 200, relayer.info());
       if (route === "GET /health") return send(r, 200, { ok: true });
       const extra = o.routes && Object.hasOwn(o.routes, route) ? o.routes[route] : undefined;
-      if (!extra && route !== "POST /v1/submit" && route !== "POST /v1/status") throw new Http(404);
+      if (!extra && !["POST /v1/submit", "POST /v1/status", "POST /v1/now"].includes(route)) throw new Http(404);
       let x: any;
       try {
         x = decode(await body(q));
@@ -70,7 +70,7 @@ export function relayServer(relayer: Pick<Relayer, "info" | "submit" | "status">
       if (heavy) return send(r, 200, await relayer.submit(x));
       // nf1 comes in the body, not in the address: request addresses tend to end up in foreign logs.
       if (typeof x?.nf1 !== "string" || !/^[0-9a-f]{64}$/.test(x.nf1)) throw new Rejected("format");
-      return send(r, 200, relayer.status(x.nf1));
+      return send(r, 200, route === "POST /v1/now" ? relayer.hurry(x.nf1) : relayer.status(x.nf1));
     } catch (e) {
       if (e instanceof Rejected) return send(r, 400, { state: "rejected", reason: e.message });
       if (e instanceof Http) return send(r, e.code, { error: e.code });

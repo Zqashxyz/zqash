@@ -74,10 +74,11 @@ export class TicketGate {
     return () => void this.#going.delete(id);
   }
   /** The same as the relayer, but a request may carry a ticket. */
-  wrap(relayer: Pick<Relayer, "info" | "submit" | "status">) {
+  wrap(relayer: Pick<Relayer, "info" | "submit" | "status" | "hurry">) {
     return {
       info: () => relayer.info(),
       status: (nf1: string) => relayer.status(nf1),
+      hurry: (nf1: string) => relayer.hurry(nf1),
       submit: async (x: any) => {
         if (!x || typeof x !== "object" || !("ticket" in x)) return relayer.submit(x);
         const { ticket, ...rest } = x, { statement: s } = parseJob(rest), to = s.action === 1 ? s.recipient : s.order?.terms.recipient;

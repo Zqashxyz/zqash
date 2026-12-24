@@ -28,6 +28,7 @@ No cookies and no sign-in, `Access-Control-Allow-Origin: *`. The body uses `enco
 | `GET /v1/info` | `relayer`, `fee` by asset, `params`, `maxDelay` |
 | `POST /v1/submit` `{statement, proof, notBefore, owner?}` | `{state}`; 400 with `reason`: do not send again; 429 and 503: send later |
 | `POST /v1/status` `{nf1}` | `unknown`, `queued`, `sent`, `rejected` |
+| `POST /v1/now` `{nf1}` | the same answers; a waiting request is sent without waiting for `notBefore` |
 
 - Before anything is spent it checks the fields, pool, fee, set, the proof itself, root, nullifiers and whether the recipient can be paid. Before Transact there is also a dry run. A note that wasted three fees is blocked for a day.
 - The buffer address is derived from the relayer key, nf1 and the attempt number, so the same buffer is found after a restart. Forgotten buffers are closed every 5 minutes.

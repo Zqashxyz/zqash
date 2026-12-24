@@ -1,7 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { askToPersist } from "../../packages/account/src/browser.ts";
-import { AppError, client, getView, subscribe } from "./client.ts";
+import { AppError, client, finishNow, forgetNow, getView, subscribe } from "./client.ts";
 import type { Problem } from "./protocol.ts";
 import { config } from "./config.ts";
 import { short } from "./lib/money.ts";
@@ -34,7 +34,7 @@ function App() {
   const home = useCallback(() => go({ at: "home" }), []);
   useEffect(() => {
     if (config.login === "wallet") startWallets();
-    client.boot().then(() => setBooted(true), () => setFailed(true));
+    client.boot().then(({ hasKey }) => (hasKey && finishNow(), setBooted(true)), () => setFailed(true));
     history.replaceState({ at: "home" }, "");
     const pop = (e: PopStateEvent) => setScreen((e.state as Screen) ?? { at: "home" });
     addEventListener("popstate", pop);
@@ -127,7 +127,7 @@ function KeySettings({ back }: { back(): void }) {
       }}>Save key file</Action>
       {sure ? <>
         <p className="note">The account leaves this device. You can open it again only with your key file.</p>
-        <Action className="wide" run={async () => { await client.forget(); location.reload(); }} data-test="forget-yes">I have my key file, sign out</Action>
+        <Action className="wide" run={async () => { await client.forget(); forgetNow(); location.reload(); }} data-test="forget-yes">I have my key file, sign out</Action>
         <Action kind="soft" className="wide" run={() => setSure(false)}>Stay</Action>
       </> : <Action kind="soft" className="wide" run={() => setSure(true)} data-test="forget">Sign out of this device</Action>}
     </Panel>

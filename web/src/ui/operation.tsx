@@ -1,6 +1,6 @@
 // One operation from start to end. Everything comes from the worker, so the screen is the same after a closed tab.
 import { useEffect, useState } from "react";
-import { client } from "../client.ts";
+import { client, sendNow } from "../client.ts";
 import { solscan } from "../config.ts";
 import { money, short } from "../lib/money.ts";
 import { problemText } from "../lib/problems.ts";
@@ -20,7 +20,7 @@ interface Props {
   go(to: "add" | "issue"): void;
   openWallet(index: number): void;
 }
-const TITLE: Record<string, string> = { proof: "Building quantum-safe proof…", sending: "Sending on Solana…", swapping: "Swapping ZEC to SOL…", adding: "Adding to your account…", checking: "Checking your last try…" };
+const TITLE: Record<string, string> = { proof: "Building quantum-safe proof…", asking: "Sending your request…", sending: "Sending on Solana…", swapping: "Swapping ZEC to SOL…", adding: "Adding to your account…", checking: "Checking your last try…" };
 
 export function Operation(p: Props) {
   const { op, v } = p, now = useNow();
@@ -75,7 +75,7 @@ export function Operation(p: Props) {
     <Panel title={op.kind === "issue" ? "Your wallet is on its way" : "Your withdrawal is on its way"}>
       <p className="big" role="timer">{left >= 60 ? `${Math.ceil(left / 60)} min` : `${Math.max(1, left)} sec`}</p>
       <p>{money(op.amount, op.asset)} leaves the pool at a random time. The proof is ready, so you can close this tab.</p>
-      <Action className="wide" run={() => client.hurry(op.id)} data-test="now">Now</Action>
+      <Action className="wide" run={() => sendNow(op.id)} data-test="now">Now</Action>
       <Action kind="soft" className="wide" run={p.home}>Back to account</Action>
     </Panel>
   );
@@ -83,7 +83,7 @@ export function Operation(p: Props) {
     <Panel title={op.kind === "return" ? "Sending it back…" : TITLE[op.step]}>
       <Spinner />
       <p>{op.kind === "return" && !op.amount ? "Collecting everything from the wallet" : money(op.amount, op.asset)}</p>
-      {op.problem ? <p className="error" role="alert">{problemText(op.problem)}</p> : <p className="hint">You can close this tab and come back. It picks up where it stopped.</p>}
+      {op.problem ? <p className="error" role="alert">{problemText(op.problem)}</p> : <p className="hint">{op.step === "asking" ? "Keep this tab open until it goes through. If you close it, the app finishes when you come back." : "You can close this tab and come back. It picks up where it stopped."}</p>}
       {op.problem && <Action className="wide" run={() => client.retry(op.id)}>Try again</Action>}
       {op.problem && op.canCancel && <Action kind="soft" className="wide" run={() => client.cancel(op.id)}>Cancel</Action>}
       <Action kind="soft" className="wide" run={p.home}>Back to account</Action>

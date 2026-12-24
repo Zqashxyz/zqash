@@ -36,6 +36,7 @@ VITE_LOGIN=privy VITE_PRIVY_APP_ID=<id> npm run build && node test/privy.mjs <ch
 npx vite build --mode probe && node test/probe.mjs <chrome> <user key>    # workers without an interface
 node test/stale.mjs, nosol.mjs, flaky-quote.mjs, reopen.mjs      # separate cases, arguments at the top of the file
 node test/rescue.ts <key file> <address>                        # return the money of a failed run
+node test/now.mjs ...                                            # Now and a tab closed right after it, on localnet
 node test/lighthouse.mjs <chrome> <address>
 deploy/deploy.sh <ssh key> <root@server> [rollback]
 ```

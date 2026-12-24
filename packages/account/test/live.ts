@@ -135,6 +135,7 @@ export class LiveWorld implements Ports {
     info: async () => ({ relayer: this.relayer.publicKey.toBase58(), fee: FEE }),
     submit: async (j: { statement: Statement; proof: Uint8Array; notBefore: number }) => void this.jobs.set(hex(digestBytes(j.statement.nf1)), { ...j, status: { state: "queued" } }),
     status: async (n: string): Promise<RelayStatus> => this.jobs.get(n)?.status ?? { state: "unknown" },
+    hurry: async (): Promise<RelayStatus> => ({ state: "unknown" }),
     refund: async (n: string) => {
       const s = this.orders.get(n);
       if (!s) return;

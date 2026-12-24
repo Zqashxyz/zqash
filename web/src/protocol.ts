@@ -2,7 +2,7 @@
 // keys only on an explicit click on "copy" (keyText, walletSecret).
 import type { TermsCommands, TermsView } from "./token/types.ts";
 
-export type Step = "wallet" | "checking" | "adding" | "proof" | "scheduled" | "sending" | "swapping" | "done" | "refunded" | "cancelled";
+export type Step = "wallet" | "checking" | "adding" | "proof" | "asking" | "scheduled" | "sending" | "swapping" | "done" | "refunded" | "cancelled";
 export interface OpView {
   id: string;
   kind: "deposit" | "return" | "issue" | "withdraw" | "convert" | "merge";

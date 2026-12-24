@@ -1,4 +1,5 @@
 // The page sees the account only through this file.
+import { pendingNow } from "./lib/pending.ts";
 import type { Command, Commands, FromWorker, Problem, View } from "./protocol.ts";
 
 export class AppError extends Error {
@@ -47,6 +48,16 @@ document.addEventListener("visibilitychange", () => worker.postMessage({ visible
 const call = (cmd: Command, args: unknown[]) => new Promise((ok, no) => (waiting.set(++n, { ok, no }), worker.postMessage({ id: n, cmd, args })));
 export type Client = { [K in Command]: (...a: Parameters<Commands[K]>) => Promise<ReturnType<Commands[K]>> };
 export const client = new Proxy({} as Client, { get: (_, cmd: Command) => (...a: unknown[]) => call(cmd, a) });
+/** The Now button. The click is written down before anything else and erased once the account has it. */
+const clicks = pendingNow(() => localStorage);
+export async function sendNow(id: string) {
+  clicks.add(id);
+  await client.hurry(id);
+  clicks.done(id);
+}
+/** After opening: finish the clicks a closed tab left behind. */
+export const finishNow = () => clicks.list().forEach((id) => void sendNow(id).catch(() => {}));
+export const forgetNow = () => clicks.clear();
 export const setSigner = (s: Signer | null) => void (signer = s);
 export const getView = () => view;
 export const subscribe = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));

@@ -127,8 +127,6 @@ await snap("scheduled");
 await reopen("the issue waits for its time");
 await see("Your wallet is on its way");
 await tap("now");
-// A slow server: we close the tab once the request has arrived. Otherwise the issue goes at its own time, not at once.
-if (process.env.ZQASH_TEST_SLOW_MS) await p.waitForTimeout(Number(process.env.ZQASH_TEST_SLOW_MS));
 await reopen("issue on the way");
 await p.locator('[data-test="reveal"]').waitFor({ timeout: 120_000 });
 await see("Your main wallet: not found");

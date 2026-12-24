@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Keypair, type Transaction } from "@solana/web3.js";
 import { NATIVE_MINT } from "@solana/spl-token";
 import { Account, AccountError, AccountKey, MemoryStore, SOL, ZEC, exportKeyFile, importKeyFile, selectNotes, splitDeposit, type DepositOp, type OwnNote } from "../src/index.ts";
-import { Crash, FEE, RATE, Wallet, World, options, settle } from "./sim.ts";
+import { Crash, Crasher, FEE, RATE, Wallet, World, options, settle } from "./sim.ts";
 
 const ONE = 1_000_000_000n;
 async function start(sol = 10n * ONE, zec = 0n) {
@@ -119,6 +119,67 @@ test("delay, the Now button and cancel", async () => {
   const c = await a.issue(SOL, ONE);
   await a.cancel(c);
   assert.equal(a.balance(SOL).available, a.balance(SOL).total);
+});
+test("Now while a step waits for a slow relayer: the short request leaves at once, one payment", async () => {
+  const { w, main, key, store } = await start();
+  // One lock for the steps, as in the browser.
+  let last: Promise<unknown> = Promise.resolve(), free = () => {}, slow = false, submits = 0;
+  const lock = <T>(_: string, f: () => Promise<T>) => { const p = last.then(f); last = p.catch(() => {}); return p; };
+  const o = options(w, key, store), relay = { ...w.relay, submit: async (j: any) => (submits++, w.relay.submit(j)), status: async (n: string) => (slow && (await new Promise<void>((r) => (free = r))), w.relay.status(n)) };
+  const a = await Account.open({ ...o, lock, ports: { ...w, feed: w.feed, prover: w.prover, chain: w.chain, quotes: w.quotes, relay } });
+  const id = await a.issue(SOL, ONE, 3600);
+  await a.tick(main);
+  slow = true;
+  const step = a.tick();
+  await new Promise((r) => setTimeout(r, 20));
+  const now = a.hurry(id);
+  assert.equal(a.hurrying(id), true);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal([...w.jobs.values()][0]!.notBefore, 0, "the relayer knows, the step is still waiting");
+  slow = false;
+  free();
+  await Promise.all([step, now]);
+  assert.equal(a.hurrying(id), false);
+  await settle(w, a, null, 5);
+  assert.equal(submits, 1, "a confirmed Now does not send the proof again");
+  assert.equal(w.paidOut.get(a.wallets[0]!.address), 1);
+});
+test("Now cut off at every point: the next opening finishes it, one payment, never at the scheduled time", async () => {
+  let points = 0;
+  for (let at = 0; ; at++) {
+    let any = false;
+    for (const after of [false, true]) {
+      const { w, key, store } = await start(), crash = new Crasher();
+      const a = await Account.open(options(w, key, store, crash));
+      const id = await a.issue(SOL, ONE, 3600);
+      await a.tick();
+      crash.count = 0;
+      crash.at = at;
+      crash.after = after;
+      const crashed = await a.hurry(id).then(() => a.tick()).then(() => false, (e) => { if (!(e instanceof Crash)) throw e; return true; });
+      if (!crashed) continue;
+      any = true;
+      points++;
+      const b = await Account.open(options(w, key, store));
+      await b.hurry(id); // the site repeats a click the account did not confirm
+      await settle(w, b, null, 5);
+      assert.equal(w.paidOut.get(b.wallets[0]!.address), 1, `point ${at}`);
+      assert.equal(w.jobs.size, 1);
+    }
+    if (!any) break;
+  }
+  assert.ok(points > 8, String(points));
+});
+test("Now and a relayer that does not answer or does not know the short request: the whole request goes again", async () => {
+  const { w, key, store } = await start();
+  const a = await Account.open({ ...options(w, key, store), ports: { feed: w.feed, prover: w.prover, chain: w.chain, quotes: w.quotes, relay: { ...w.relay, hurry: async () => { throw new Error("relay: HTTP 404"); } } } });
+  const id = await a.issue(SOL, ONE, 3600);
+  await a.tick();
+  await a.hurry(id);
+  await settle(w, a, null, 5);
+  assert.equal(w.paidOut.get(a.wallets[0]!.address), 1);
+  await a.hurry(id);
+  await a.hurry("no such operation");
 });
 test("the relayer lost its queue: the request goes again, one payment", async () => {
   const { w, a } = await start();

@@ -26,6 +26,8 @@ export interface Relay {
    *  notBefore: unix, seconds. Sending again with an earlier time speeds up the issue. */
   submit(job: { statement: Statement; proof: Uint8Array; notBefore: number; owner?: string; ticket?: SpentTicket }): Promise<void>;
   status(nf1: string): Promise<RelayStatus>;
+  /** Do not wait for notBefore. Only nf1 travels, the relayer already has it. "unknown": it does not hold the request, submit it in full. */
+  hurry(nf1: string): Promise<RelayStatus>;
   /** A request to refund an expired order. Anyone on the network can do it. */
   refund(nf1: string): Promise<void>;
 }

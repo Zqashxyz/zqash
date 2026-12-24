@@ -73,7 +73,7 @@ const mainWallet = (address: string): MainWallet => ({
 });
 
 // What the page sees
-const STEP: Record<Op["state"], Step> = { planned: "proof", signing: "wallet", signed: "adding", waiting: "proof", proved: "sending", sent: "sending", ordered: "swapping", done: "done", refunded: "refunded", cancelled: "cancelled", superseded: "cancelled" };
+const STEP: Record<Op["state"], Step> = { planned: "proof", signing: "wallet", signed: "adding", waiting: "proof", proved: "asking", sent: "sending", ordered: "swapping", done: "done", refunded: "refunded", cancelled: "cancelled", superseded: "cancelled" };
 const now = () => Math.floor(Date.now() / 1000);
 function opView(o: Op): OpView {
   const s = "outs" in o ? o : null, d = "want" in o ? o : null;
@@ -82,7 +82,8 @@ function opView(o: Op): OpView {
   // The wallet window closed together with the tab: we wait to see whether that transaction was sent anyway.
   if (o.state === "signing" && !asks.size) step = "checking";
   if (o.kind === "return" && !isFinal(o)) step = "adding";
-  if (s && (o.state === "sent" || o.state === "proved") && s.notBefore > now()) step = "scheduled";
+  // "asking": the relayer has not confirmed the request or the Now choice yet, closing the tab still matters.
+  if (o.state === "sent") step = account?.hurrying(o.id) ? "asking" : o.notBefore > now() ? "scheduled" : "sending";
   return {
     id: o.id, kind: o.kind, step, asset: o.asset, amount: (d ? (d.amount ?? d.want) : o.amount) ?? 0n,
     ...(s?.amountOut !== undefined && { amountOut: s.amountOut }), ...(s?.to && { to: s.to }), ...(d && { from: d.from }),
@@ -230,7 +231,11 @@ const commands: Impl = {
     return signature;
   },
   withdraw: async (asset, amount, to, delay) => go(await need().a.withdraw(asset, amount, to, { delay })),
-  hurry: async (id) => go(await need().a.hurry(id)),
+  async hurry(id) {
+    const p = need().a.hurry(id);
+    push();
+    go(await p);
+  },
   retry: async (id) => go(await need().a.retry(id)),
   cancel: async (id) => go(await need().a.cancel(id)),
   async seen(id) {

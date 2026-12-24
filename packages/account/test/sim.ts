@@ -147,6 +147,11 @@ export class World implements Ports {
       this.jobs.set(k, { ...decode<typeof j>(encode(j)), status: { state: "queued" } });
     },
     status: async (nf1: string): Promise<RelayStatus> => this.jobs.get(nf1)?.status ?? { state: "unknown" },
+    hurry: async (nf1: string): Promise<RelayStatus> => {
+      const j = this.jobs.get(nf1);
+      if (j?.status.state === "queued") j.notBefore = 0;
+      return j?.status ?? { state: "unknown" };
+    },
     refund: async (nf1: string) => {
       const o = this.orders.get(nf1);
       if (!o || BigInt(this.time) <= o.s.order!.terms.deadline) return;
