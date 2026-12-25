@@ -1,13 +1,15 @@
 // Compares the local build with the program that is really on chain. Needs only Node, reads one public RPC node.
+//   node scripts/verify-program.mjs mainnet | devnet
 //   node scripts/verify-program.mjs [path to zqash.so] [program address] [rpc]
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const root = new URL("..", import.meta.url);
-const pool = JSON.parse(readFileSync(new URL("services/deploy/pool.devnet.json", root), "utf8"));
-const file = process.argv[2] ?? new URL("program/target/deploy/zqash.so", root);
-const program = process.argv[3] ?? pool.program;
-const rpc = process.argv[4] ?? "https://api.devnet.solana.com";
+const args = process.argv.slice(2), net = args[0] === "mainnet" || args[0] === "devnet" ? args.shift() : "devnet", main = net === "mainnet";
+const pool = JSON.parse(readFileSync(new URL(`services/deploy/pool.${net}.json`, root), "utf8"));
+const file = args[0] ?? new URL(`program/target/${main ? "mainnet" : "deploy"}/zqash.so`, root);
+const program = args[1] ?? pool.program;
+const rpc = args[2] ?? (main ? "https://solana-rpc.publicnode.com" : "https://api.devnet.solana.com");
 
 const account = async (address, encoding) => {
   const r = await fetch(rpc, {

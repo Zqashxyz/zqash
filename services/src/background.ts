@@ -30,8 +30,10 @@ export interface Control {
   zecShare: number;
   /** ZEC to SOL swaps per day: each one costs the filler money or the rate */
   zecSwapsPerDay: number;
+  /** The relayer wallet is below this, SOL: we stand still and leave the queue and the gas to users. 0: do not look. */
+  minRelayerSol: number;
 }
-export const DEFAULTS: Control = { enabled: false, opsPerDay: 24, minSol: 0.05, maxSol: 0.5, maxHeldSol: 1.5, maxFeesPerDaySol: 0.05, keepSol: 0.02, maxWallets: 4, maxDelayMin: 30, minHoldHours: 1, zecShare: 0, zecSwapsPerDay: 1 };
+export const DEFAULTS: Control = { enabled: false, opsPerDay: 24, minSol: 0.05, maxSol: 0.5, maxHeldSol: 1.5, maxFeesPerDaySol: 0.05, keepSol: 0.02, maxWallets: 4, maxDelayMin: 30, minHoldHours: 1, zecShare: 0, zecSwapsPerDay: 1, minRelayerSol: 0 };
 
 const positive = (x: unknown) => typeof x === "number" && Number.isFinite(x) && x >= 0;
 export function readControl(path: string): Control {
@@ -57,6 +59,8 @@ export interface View {
   feesToday: bigint;
   opsToday: number;
   wallets: { index: number; ageHours: number }[];
+  /** balance of the relayer wallet, if there is a limit for it */
+  relayer?: bigint;
   /** for ZEC only: how many more swaps are allowed today */
   swaps?: number;
 }
@@ -69,7 +73,7 @@ export function humanAmount(min: number, max: number, random = Math.random): big
 }
 /** What to do now. null: a limit or nothing to do. */
 export function choose(c: Control, v: View, random = Math.random): Choice | null {
-  if (!c.enabled || v.feesToday >= lamports(c.maxFeesPerDaySol) || v.opsToday >= c.opsPerDay * 2) return null;
+  if (!c.enabled || v.feesToday + v.fee > lamports(c.maxFeesPerDaySol) || (v.relayer !== undefined && v.relayer < lamports(c.minRelayerSol)) || v.opsToday >= c.opsPerDay * 2) return null;
   const amount = humanAmount(c.minSol, c.maxSol, random), can: [number, Choice][] = [];
   if (v.held + amount <= lamports(c.maxHeldSol) && v.main >= amount + amount / 50n + lamports(c.keepSol)) can.push([3, { kind: "deposit", amount }]);
   const zec = v.swaps !== undefined, swap = !zec || v.swaps! > 0;
@@ -118,6 +122,8 @@ export interface BackgroundOptions {
   chain: RpcChain;
   mains: Keypair[];
   relayFee(asset: number): Promise<bigint>;
+  /** address of the relayer wallet */
+  relayer?(): Promise<string>;
   /** ZEC mint and rate, lamports per smallest unit */
   zec?: { mint: PublicKey; rate(): Promise<number> };
   controlPath: string;
@@ -191,7 +197,7 @@ export class Background {
     const { swapsToday, ...today } = this.#today(now);
     return {
       richest: pick.m,
-      v: { available: this.#sol(asset, account.balance(asset).available), held: this.#held(), main: pick.v, fee: this.#sol(asset, await this.#o.relayFee(asset)), ...today, ...(zec && { swaps: c.zecSwapsPerDay - swapsToday }), wallets: this.#live().map((x) => ({ index: x.walletIndex!, ageHours: (now - x.time) / 3600 })) },
+      v: { available: this.#sol(asset, account.balance(asset).available), held: this.#held(), main: pick.v, fee: this.#sol(asset, await this.#o.relayFee(asset)), ...today, ...(c.minRelayerSol > 0 && this.#o.relayer && { relayer: await chain.balance(await this.#o.relayer()) }), ...(zec && { swaps: c.zecSwapsPerDay - swapsToday }), wallets: this.#live().map((x) => ({ index: x.walletIndex!, ageHours: (now - x.time) / 3600 })) },
     };
   }
   #ledger(c: Control, now: number) {

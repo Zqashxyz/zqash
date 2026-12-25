@@ -88,6 +88,7 @@ function opView(o: Op): OpView {
     id: o.id, kind: o.kind, step, asset: o.asset, amount: (d ? (d.amount ?? d.want) : o.amount) ?? 0n,
     ...(s?.amountOut !== undefined && { amountOut: s.amountOut }), ...(s?.to && { to: s.to }), ...(d && { from: d.from }),
     ...(o.walletIndex !== undefined && { walletIndex: o.walletIndex }), notBefore: s?.notBefore ?? 0,
+    ...(s?.queue && o.state === "sent" && { queue: s.queue }),
     ...(o.error && !isFinal(o) && { problem: problemOf(o.error) }),
     canCancel: s ? !isFinal(o) && (!s.submitted || o.state === "waiting") : o.state === "planned",
     createdAt: o.createdAt, ...(o.signature && { signature: o.signature }), seen: seen.has(o.id),

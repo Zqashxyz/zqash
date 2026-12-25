@@ -1,0 +1,31 @@
+# /opt/zqash/etc/site.caddy: the landing page, static files only.
+# Imported inside the zqash.xyz block:  import /opt/zqash/etc/site.caddy
+encode zstd gzip
+# The hash is the one inline script of the page, the build prints it into dist/csp.txt. deploy.sh refuses to release when they differ.
+header Content-Security-Policy "default-src 'none'; script-src 'self' 'sha256-/x7W7R75k8Roq0WaVRQX9blP4OufE5xbAdzklGxsgpw='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+header X-Frame-Options DENY
+header Permissions-Policy "camera=(), microphone=(), geolocation=()"
+header Strict-Transport-Security "max-age=31536000"
+# css and js carry ?v=<hash of the sources>, fonts never change under the same name.
+@versioned {
+	path /css/* /js/*
+	query v=*
+}
+@fonts path /assets/fonts/*
+@plain {
+	not {
+		path /css/* /js/*
+		query v=*
+	}
+	not path /assets/fonts/*
+}
+header @plain Cache-Control "no-cache"
+header @versioned Cache-Control "public, max-age=31536000, immutable"
+header @fonts Cache-Control "public, max-age=31536000, immutable"
+handle {
+	root * /opt/zqash/site/current
+	try_files {path} {path}.html
+	file_server {
+		hide csp.txt
+	}
+}

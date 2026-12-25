@@ -1,4 +1,5 @@
-import pool from "../../services/deploy/pool.devnet.json";
+import devnet from "../../services/deploy/pool.devnet.json";
+import mainnet from "../../services/deploy/pool.mainnet.json";
 import type { PoolFile } from "../../services/client/pool.ts";
 
 export interface WalletApp {
@@ -12,18 +13,23 @@ export interface WalletApp {
   steps: string[];
 }
 const enc = encodeURIComponent;
+/** Chosen at build time: VITE_NETWORK=mainnet or devnet (default). */
+export const NETWORKS = {
+  devnet: { pool: devnet as PoolFile, relay: "https://relay.zqash.xyz", ticketKey: "88ddd7459318945de61f50de366e149c6f21a9b6757094828f39f57c485a7815", rpc: ["https://api.devnet.solana.com"], maxDeposit: {} as Record<number, bigint> },
+  // The largest single deposit while there is no external audit. The program itself limits the whole pool.
+  mainnet: { pool: mainnet as PoolFile, relay: "https://relay.zqash.xyz/main", ticketKey: "a6f68636b2e6929bb8105754dfcf01dfa657ff00a02707b7c979540f2755896d", rpc: ["https://solana-rpc.publicnode.com"], maxDeposit: { 1: 5_000_000_000n, 2: 40_000_000n } as Record<number, bigint> },
+};
+export const network = NETWORKS[import.meta.env?.VITE_NETWORK === "mainnet" ? "mainnet" : "devnet"];
 
 /** Everything that changes without editing code. No secrets here: the file goes to the browser. */
 export const config = {
-  pool: pool as PoolFile,
-  relay: "https://relay.zqash.xyz",
-  /** Public nodes. Do not put a provider key here. Add a new address to deploy/app.caddy too. */
-  rpc: ["https://api.devnet.solana.com"],
+  /** rpc: public nodes. Do not put a provider key here and do not send these requests through our server: it would see whose wallets they are. Add a new address to deploy/app.caddy too. */
+  ...network,
   /** "wallet": straight through the wallet. "privy": through Privy, once Solana sign-in is on in its settings. */
   login: (import.meta.env?.VITE_LOGIN === "privy" ? "privy" : "wallet") as "wallet" | "privy",
   privyAppId: import.meta.env?.VITE_PRIVY_APP_ID ?? "",
   /** X address. Empty: the button is visible but leads nowhere. */
-  x: "",
+  x: "https://x.com/Zqashxyz",
   /** Random issue delay, seconds. */
   delay: { min: 120, max: 600 },
   assets: {

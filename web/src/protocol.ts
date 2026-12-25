@@ -16,6 +16,8 @@ export interface OpView {
   walletIndex?: number;
   /** unix, seconds: it is not sent before this time */
   notBefore: number;
+  /** the relayer works on one request at a time: how many go before this one and a rough wait in seconds */
+  queue?: { ahead: number; wait: number };
   problem?: Problem;
   canCancel: boolean;
   createdAt: number;

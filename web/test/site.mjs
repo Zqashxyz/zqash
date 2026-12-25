@@ -94,6 +94,10 @@ await tap("ready-next");
 await p.locator("#amount").fill("0.05");
 await see("Minimum is 0.1 SOL");
 await p.locator("#amount").fill("99999");
+// Mainnet has a limit for one deposit, devnet does not.
+await p.getByText(/Up to 5 SOL at a time|Your wallet has/).nth(0).waitFor();
+if (process.env.ZQASH_TEST_LIMIT) await see("Up to 5 SOL at a time");
+await p.locator("#amount").fill("4.5");
 await see("Your wallet has");
 await p.locator("#amount").fill("0.2");
 await see("In your wallet");

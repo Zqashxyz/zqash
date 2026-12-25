@@ -1,6 +1,7 @@
 # /opt/zqash/panel/compose.yml. Tiers and the admin panel: separate from the relayer so that releasing one does not touch the other.
 # The tier service does not see relayer data, the admin panel does not see keys.
-name: zqash-panel
+# A second copy (mainnet next to devnet): ZQASH_ROOT and ZQASH_STACK in a .env file next to this one.
+name: ${ZQASH_STACK:-zqash}-panel
 x-service: &service
   image: node:24-slim
   user: "1000:1000"
@@ -10,7 +11,7 @@ x-service: &service
   cap_drop: ["ALL"]
   security_opt: ["no-new-privileges:true"]
   mem_limit: 700m
-  env_file: [/opt/zqash/etc/services.env, /opt/zqash/etc/panel.env]
+  env_file: ["${ZQASH_ROOT:-/opt/zqash}/etc/services.env", "${ZQASH_ROOT:-/opt/zqash}/etc/panel.env"]
   logging:
     driver: json-file
     options:
@@ -21,21 +22,21 @@ services:
     <<: *service
     command: ["node", "--disable-warning=ExperimentalWarning", "/panel/current/tiers.mjs"]
     volumes:
-      - "/opt/zqash/panel:/panel:ro"
-      - "/opt/zqash/etc/pool.json:/etc/zqash/pool.json:ro"
-      - "/opt/zqash/data/tiers:/data"
-      - "/opt/zqash/data/settings:/settings:ro"
-      - "/opt/zqash/data/status:/status"
-      - "/opt/zqash/keys/tiers:/keys"
-      - "/opt/zqash/keys/tickets:/tickets:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/panel:/panel:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/etc/pool.json:/etc/zqash/pool.json:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/tiers:/data"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/settings:/settings:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/status:/status"
+      - "${ZQASH_ROOT:-/opt/zqash}/keys/tiers:/keys"
+      - "${ZQASH_ROOT:-/opt/zqash}/keys/tickets:/tickets:ro"
   admin:
     <<: *service
     command: ["node", "--disable-warning=ExperimentalWarning", "/panel/current/admin.mjs"]
     volumes:
-      - "/opt/zqash/panel:/panel:ro"
-      - "/opt/zqash/etc/pool.json:/etc/zqash/pool.json:ro"
-      - "/opt/zqash/data/admin:/data"
-      - "/opt/zqash/data/settings:/settings"
-      - "/opt/zqash/data/status:/status"
-      - "/opt/zqash/data/background:/background"
-      - "/opt/zqash/keys/admin:/password:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/panel:/panel:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/etc/pool.json:/etc/zqash/pool.json:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/admin:/data"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/settings:/settings"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/status:/status"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/background:/background"
+      - "${ZQASH_ROOT:-/opt/zqash}/keys/admin:/password:ro"

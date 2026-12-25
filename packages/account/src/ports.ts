@@ -18,7 +18,12 @@ export interface RelayInfo {
   /** fee by asset number, in its smallest units. The same for everyone */
   fee: Record<number, bigint>;
 }
-export type RelayStatus = { state: "unknown" | "queued" | "sent" } | { state: "rejected"; reason: string };
+/** ahead: requests that go before this one, wait: a rough estimate in seconds. Only for a request whose time has come. */
+export interface QueuePlace {
+  ahead: number;
+  wait: number;
+}
+export type RelayStatus = { state: "unknown" | "queued" | "sent"; queue?: QueuePlace } | { state: "rejected"; reason: string };
 /** The relayer sees only the public part. Sending is idempotent by nf1. */
 export interface Relay {
   info(): Promise<RelayInfo>;

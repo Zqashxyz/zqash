@@ -15,10 +15,9 @@
 		-Server
 	}
 }
-# Landing page. An empty answer until it exists.
 zqash.xyz {
 	import security
-	respond "" 204
+	import /opt/zqash/etc/site.caddy
 }
 app.zqash.xyz {
 	import security

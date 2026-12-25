@@ -83,6 +83,7 @@ export function Operation(p: Props) {
     <Panel title={op.kind === "return" ? "Sending it back…" : TITLE[op.step]}>
       <Spinner />
       <p>{op.kind === "return" && !op.amount ? "Collecting everything from the wallet" : money(op.amount, op.asset)}</p>
+      {op.step === "sending" && op.queue && op.queue.ahead > 0 && !op.problem && <p className="note" role="status" data-test="queue">{op.queue.ahead === 1 ? "1 request goes" : `${op.queue.ahead} requests go`} before yours, about {op.queue.wait < 90 ? `${op.queue.wait} sec` : `${Math.ceil(op.queue.wait / 60)} min`}. Until it is sent, the money stays in your hidden balance.</p>}
       {op.problem ? <p className="error" role="alert">{problemText(op.problem)}</p> : <p className="hint">{op.step === "asking" ? "Keep this tab open until it goes through. If you close it, the app finishes when you come back." : "You can close this tab and come back. It picks up where it stopped."}</p>}
       {op.problem && <Action className="wide" run={() => client.retry(op.id)}>Try again</Action>}
       {op.problem && op.canCancel && <Action kind="soft" className="wide" run={() => client.cancel(op.id)}>Cancel</Action>}

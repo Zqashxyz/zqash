@@ -49,6 +49,11 @@ export class Relayer {
   #aging: string[] = [];
   #sweptAt = 0;
   #rootAt = 0;
+  /** Turn of the requests whose time has come. In memory only and only while they wait: the database has no order of arrival. */
+  #turns = new Map<string, number>();
+  #turn = 0;
+  /** seconds per operation, a moving average */
+  #pace = 25;
   constructor(o: RelayerOptions) {
     this.#o = { maxQueue: 500, parallel: 2, microLamports: 0, reserve: 10_000_000n, ...o };
   }
@@ -61,7 +66,17 @@ export class Relayer {
     const r = this.#o.db.state(nf1);
     if (!r) return { state: "unknown" };
     if (r.state === "rejected") return { state: "rejected", reason: r.reason ?? "" };
-    return { state: r.state === "queued" ? "queued" : "sent" };
+    if (r.state !== "queued") return { state: "sent" };
+    const place = this.#place(nf1);
+    return { state: "queued", ...(place && { queue: place }) };
+  }
+  /** null: its time has not come yet. The running ones are ahead of everybody. */
+  #place(nf1: string) {
+    const turn = this.#turns.get(nf1);
+    if (turn === undefined || this.#running.has(nf1)) return null;
+    let ahead = 0;
+    for (const [k, t] of this.#turns) if (k !== nf1 && (this.#running.has(k) || t < turn)) ahead++;
+    return { ahead, wait: Math.ceil((this.#pace * (ahead + 1)) / this.#o.parallel / 5) * 5 };
   }
   /** Do not wait for the scheduled time. Whoever knows nf1 before it is on chain holds the request. */
   hurry(nf1: string): RelayStatus {
@@ -118,6 +133,8 @@ export class Relayer {
       await this.sweep().catch((e) => log("relayer", "rent deposits not checked", { error: errorText(e) }));
     }
     const jobs = db.active();
+    const alive = new Set(jobs.map((j) => j.nf1));
+    for (const k of this.#turns.keys()) if (!alive.has(k)) this.#turns.delete(k);
     const waiting = jobs.filter((j) => j.state === "queued" && j.notBefore > now);
     if (Date.now() - this.#rootAt > 20_000) {
       this.#rootAt = Date.now();
@@ -127,12 +144,19 @@ export class Relayer {
     // Started ones go ahead: their rent deposit is already paid. Then those whose root is ageing, then by time.
     const rank = (j: (typeof jobs)[number]) => (j.state !== "queued" ? -1 : this.#aging.includes(j.nf1) ? this.#aging.indexOf(j.nf1) : jobs.length);
     jobs.sort((a, b) => rank(a) - rank(b));
+    // First come, first served: otherwise with one deposit a large nf1 could wait forever.
+    for (const j of jobs) if (!this.#turns.has(j.nf1) && (j.state !== "queued" || j.notBefore <= now || this.#aging.includes(j.nf1))) this.#turns.set(j.nf1, j.state !== "queued" ? -1 : ++this.#turn);
+    jobs.sort((a, b) => rank(a) - rank(b) || (this.#turns.get(a.nf1) ?? Infinity) - (this.#turns.get(b.nf1) ?? Infinity) || 0);
     for (const j of jobs) {
       if (this.#running.size >= parallel) break;
       if (this.#running.has(j.nf1) || (this.#retryAt.get(j.nf1)?.at ?? 0) > Date.now()) continue;
       if (j.state === "queued" && j.notBefore > now && !this.#aging.includes(j.nf1)) continue;
+      const started = Date.now();
       const p = this.#work(j.nf1)
-        .then(() => void this.#retryAt.delete(j.nf1))
+        .then(() => {
+          this.#retryAt.delete(j.nf1);
+          this.#pace = this.#pace * 0.7 + Math.min(120, (Date.now() - started) / 1000) * 0.3;
+        })
         .catch((e) => {
           const n = (this.#retryAt.get(j.nf1)?.n ?? 0) + 1;
           this.#retryAt.set(j.nf1, { n, at: Date.now() + Math.min(60_000, 1000 * 2 ** n) });

@@ -20,7 +20,7 @@
 
 Zqash is a private account for people who trade on Solana. Your money sits in a hidden balance. When you want to trade, you get a fresh wallet with SOL and use it in any terminal. When you are done, you send it back.
 
-> **Status: devnet.** The program runs on Solana devnet with test money. There has been no external audit. The team holds the upgrade key.
+> **Status: mainnet, with a limit.** The program runs on Solana mainnet. There has been no external audit and no independent security review, so the pool holds at most 50 SOL and 4 ZEC. The team holds the upgrade key. Use only what you can afford to lose.
 
 ## How it works
 
@@ -52,17 +52,24 @@ What makes it work:
 
 The proof, the notes, the tree and the note encryption rely on hashes and symmetric ciphers. Solana signatures do not: your main wallet, every fresh wallet, the relayer and the upgrade key use ordinary Solana keys. The bridge behind ZEC on Solana is outside of this too.
 
-Devnet uses parameter set 2: 103 proven bits against a classical computer, without unproven conjectures. Set 3 has 111 bits and is the only one the mainnet build accepts. Against a quantum computer we estimate about half of these numbers. The method and all measurements are in [docs/core-report.md](docs/core-report.md).
+Mainnet uses parameter set 3: 111 proven bits against a classical computer, without unproven conjectures. The mainnet build accepts no other set. The devnet copy uses set 2 with 103 bits. Against a quantum computer we estimate about half of these numbers. The method and all measurements are in [docs/core-report.md](docs/core-report.md).
 
 ### What stays visible
 
-Deposits and payouts are public: address, amount and time. Taking out the exact amount you put in, or doing it right away, can still point to you. The full list is on the How it works page, [web/how-it-works.html](web/how-it-works.html).
+Deposits and payouts are public: address, amount and time. Taking out the exact amount you put in, or doing it right away, can still point to you. The full list is on the How it works page, [zqash.xyz/how-it-works](https://zqash.xyz/how-it-works).
 
 ## Program
 
-| | |
+| | Mainnet |
 |---|---|
-| Network | Solana devnet |
+| Program | [`5NcQqGVxjTvPaWMMMEwwzovzcFmbZ7tphPsKFadbbEQ5`](https://solscan.io/account/5NcQqGVxjTvPaWMMMEwwzovzcFmbZ7tphPsKFadbbEQ5) |
+| Pool | `ABiuh9LmK1moy4DUwfbuhSFGdtP9vJaQKfKW5MXKjmT6` |
+| ZEC | `A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS` |
+| Pool limit | 50 SOL and 4 ZEC, until an external audit |
+| SHA-256 of the build | `fecbcc36ff74b511f2003ae3095e94f9493f58a4f6843ce53af805522bfe3eda` |
+
+| | Devnet, for tests |
+|---|---|
 | Program | [`DbzKu3e4ZiZzpGFxwfVj7MZV7ST2JR4hCLCtdyWUBeAo`](https://explorer.solana.com/address/DbzKu3e4ZiZzpGFxwfVj7MZV7ST2JR4hCLCtdyWUBeAo?cluster=devnet) |
 | Pool | `H49SguiM58QN5SYmsREWsDEWKz6JujrkEzhedZcJD4EE` |
 | SHA-256 of the build | `f06994e4aceed1a490513fdf4beee3dc8fddd544e0239db2b189a2f0bb69c38a` |
@@ -75,18 +82,33 @@ You need Linux x86_64, Rust 1.95 or newer and Node 24. On Ubuntu also `sudo apt 
 cargo install cargo-build-sbf --version 4.6.0 --locked
 
 git clone https://github.com/Zqashxyz/zqash && cd zqash
-scripts/build-program.sh          # prints the SHA-256 of program/target/deploy/zqash.so
-node scripts/verify-program.mjs   # downloads the program from devnet and compares
+scripts/build-program.sh mainnet          # prints the SHA-256 of program/target/mainnet/zqash.so
+node scripts/verify-program.mjs mainnet   # downloads the program from mainnet and compares
 ```
 
 The last line must be `MATCH`. The same check with the Solana CLI:
 
 ```bash
-solana program dump -u devnet DbzKu3e4ZiZzpGFxwfVj7MZV7ST2JR4hCLCtdyWUBeAo onchain.so
-sha256sum onchain.so program/target/deploy/zqash.so
+solana program dump -u mainnet 5NcQqGVxjTvPaWMMMEwwzovzcFmbZ7tphPsKFadbbEQ5 onchain.so
+sha256sum onchain.so program/target/mainnet/zqash.so
 ```
 
-The result does not depend on the folder you build in. Compiler and tool versions do matter, so keep the ones above.
+The result does not depend on the folder you build in. Compiler and tool versions do matter, so keep the ones above. For the devnet copy run both commands without `mainnet`.
+
+### First run on mainnet
+
+Our own small test, 25 December 2026. These are our checks, not an audit.
+
+| Step | Result | Transaction |
+|---|---|---|
+| Deposit of 0.1 SOL | passed | [`dT5Xdk6Y…`](https://solscan.io/tx/dT5Xdk6Yzogfq3kRZNZgriNWQLtrXqrW5pfW45m6u5rzfXxeyfQVtYTgY3PNBMXk9rRy3KMXJV3Wg4cKaXhY5Ev) |
+| Fresh wallet with 0.06 SOL | passed | [`4pQ1vyFD…`](https://solscan.io/tx/4pQ1vyFDzYjznNjbAZxf2kWDnNjbw6ky7utsghtS4XBkBM2QdJU785P4MAd3seYNt9xL7oDM9SszZcqKhjY6J7Us) |
+| Trade on it, SOL to USDC | passed | [`ai5hcFU5…`](https://solscan.io/tx/ai5hcFU5bFt2HMuNdXwekwxUNbcZoQJ1bGec8cdSUpkFwUmJhFj8AGFbPWkDfM3Dwj9qYaF4wAiRVJEWCJWRpqM) |
+| Sent back to the pool | passed | [`4vthHDUU…`](https://solscan.io/tx/4vthHDUUTb557T1Kr2LKm8ZiZFtFWRovF3NLNFVeBNAGx6bSxrEKVvSLXmugx3uTaaXPCXViucroEiixbCSE7SVL) |
+| Fresh wallet with SOL from a ZEC balance | passed | [`2uMsQ9U5…`](https://solscan.io/tx/2uMsQ9U5TX9W92x51PWrbqAJC1JtA6gk6shCcu59ZrGGwywYNb3Z9QvwoLXHH9JzRbSDS317fvFB4gpfGdNmj6Fq) |
+| Forged proof | rejected, code 3 | [`3AfNwBJ8…`](https://solscan.io/tx/3AfNwBJ8wtxZ6PCggjRvB8Y6WU8SKQgo3GXcPyNkX6WdKgENwj9nV9qMXzs8jp7AiWiGF9xdYqDks4RR3w6n3eJs) |
+| Payout to another address | rejected, code 3 | [`32sUhaWS…`](https://solscan.io/tx/32sUhaWSPy8MYM2h9u31L1rZzbGxyvLWeGZ3hNTT6cJBx5Yuwb7yBmVc5XKvxooaMxf9i35RrjUpgZpzm2Bi5ZHs) |
+| Second spend of one note | rejected, code 102 | [`5t2Jw7k8…`](https://solscan.io/tx/5t2Jw7k86z6V4Px4D9Q6b8osfPcdLjAAWyMBCkvkGj1ZvdvTX6CqitAsyYwELJJqfc3dm1EXm6qLfrDNjNBWDoiV) |
 
 ## Tests
 

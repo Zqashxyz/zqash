@@ -1,0 +1,12 @@
+{
+  "cluster": "mainnet",
+  "genesis": "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d",
+  "program": "5NcQqGVxjTvPaWMMMEwwzovzcFmbZ7tphPsKFadbbEQ5",
+  "pool": "ABiuh9LmK1moy4DUwfbuhSFGdtP9vJaQKfKW5MXKjmT6",
+  "tree": "CLMH5qHZttYhe35pfcZgc3xt5D1BZ2DgscZXMyN4Hr2h",
+  "mints": [
+    "A7bdiYdS5GjqGFtxf17ppRHtDKPkkRqbKtR27dxvQXaS"
+  ],
+  "depositFeeBps": 20,
+  "params": 3
+}

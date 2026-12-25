@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => ({
     sourcemap: false,
     outDir: mode === "probe" ? "dist-probe" : "dist",
     modulePreload: { polyfill: false },
-    rolldownOptions: { input: (mode === "probe" ? { probe: root + "test/probe.html" } : { main: root + "index.html", how: root + "how-it-works.html" }) as Record<string, string> },
+    rolldownOptions: { input: (mode === "probe" ? { probe: root + "test/probe.html" } : { main: root + "index.html" }) as Record<string, string> },
   },
   // Workers are separate: they have their own, stricter CSP (deploy/app.caddy).
   worker: { format: "es", rolldownOptions: { output: { entryFileNames: "worker/[name]-[hash].js", chunkFileNames: "worker/[name]-[hash].js" } } },

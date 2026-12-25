@@ -10,11 +10,11 @@ import { chromium } from "playwright-core";
 import { front } from "./front.mjs";
 import { NET, browserArgs, injectWallet } from "./wallet.mjs";
 
-const [chrome, bank, width, shots, url, port, only] = process.argv.slice(2), phone = width === "390", RELAY = "http://127.0.0.1:8710";
+const [chrome, bank, width, shots, url, port, only] = process.argv.slice(2), phone = width === "390", RELAY = process.env.ZQASH_TEST_RELAY_URL ?? "http://127.0.0.1:8710";
 mkdirSync(shots, { recursive: true });
 const rpc = new Connection(NET.rpc, "confirmed"), rich = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(bank, "utf8")))), user = Keypair.generate();
 await sendAndConfirmTransaction(rpc, new Transaction().add(SystemProgram.transfer({ fromPubkey: rich.publicKey, toPubkey: user.publicKey, lamports: 3 * LAMPORTS_PER_SOL })), [rich]);
-const net = await front({ port: Number(port) }), t0 = Date.now(), problems = [];
+const net = await front({ port: Number(port), relay: RELAY, ...(process.env.ZQASH_TEST_FEED_URL && { feed: process.env.ZQASH_TEST_FEED_URL }) }), t0 = Date.now(), problems = [];
 const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(1).padStart(6), ...a), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const c = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "zqnow-")), { executablePath: chrome, args: browserArgs, viewport: { width: Number(width), height: phone ? 844 : 900 }, deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, isMobile: phone });
 process.on("uncaughtException", (e) => (console.error("FAILED", e.message), process.exit(1)));

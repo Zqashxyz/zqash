@@ -3,6 +3,8 @@
 # Connected by one line in /etc/caddy/Caddyfile:  import /opt/zqash/etc/relay.caddy
 relay.zqash.xyz {
 	import security
+	# The second copy (mainnet) answers under /main. No file, no address.
+	import /opt/zqash-main/etc/relay-*.caddy
 	handle_path /feed/* {
 		root * /opt/zqash/data/feed
 		header Access-Control-Allow-Origin *

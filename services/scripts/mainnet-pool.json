@@ -1,0 +1,8 @@
+{
+  "capSol": "50000000000",
+  "capZec": "400000000",
+  "minDepositSol": "1000000",
+  "minDepositZec": "10000",
+  "depositFeeBps": 20,
+  "params": 3
+}

@@ -15,6 +15,10 @@ const many = (c: Control, v: View) => Array.from({ length: 3000 }, () => choose(
 test("stop, the fee limit and the operation limit: no new operations", () => {
   assert.equal(many({ ...on, enabled: false }, rich).length, 0);
   assert.equal(many(on, { ...rich, feesToday: 50_000_000n }).length, 0);
+  assert.equal(many({ ...on, maxFeesPerDaySol: 0.002 }, { ...rich, feesToday: 1_100_000n }).length, 0, "the next fee would go over the limit");
+  assert.ok(many({ ...on, maxFeesPerDaySol: 0.002 }, { ...rich, feesToday: 1_000_000n }).length > 0);
+  assert.equal(many({ ...on, minRelayerSol: 0.27 }, { ...rich, relayer: 269_999_999n }).length, 0, "the relayer is low: the gas is for users");
+  assert.ok(many({ ...on, minRelayerSol: 0.27 }, { ...rich, relayer: 270_000_000n }).length > 0);
   assert.equal(many(on, { ...rich, opsToday: on.opsPerDay * 2 }).length, 0);
   assert.equal(DEFAULTS.enabled, false, "without settings the service stands still");
 });

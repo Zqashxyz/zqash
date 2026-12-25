@@ -1,6 +1,6 @@
 # Zqash app
 
-Static files only: the app has no server of its own. `index.html` is the app, `how-it-works.html` is a page without scripts, `admin/` is a separate admin page with its own build.
+Static files only: the app has no server of its own. `index.html` is the app, How it works lives in `landing/`, `admin/` is a separate admin page with its own build.
 
 | Path | What |
 |---|---|

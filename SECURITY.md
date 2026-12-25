@@ -1,6 +1,6 @@
 # Security
 
-**No external audit has been done.** Zqash runs on devnet only. Do not use this code with real money.
+**No external audit has been done.** Zqash runs on mainnet with a pool limit of 50 SOL and 4 ZEC. The limit stays until an external audit. A mistake in the program could cost you the money in the pool.
 
 ## Report a problem
 
@@ -18,7 +18,7 @@ Useful in a report: what an attacker gains, the steps, and a transaction or a te
 ## Known limits
 
 - The upgrade key of the program belongs to the team.
-- The proof has about 100 proven bits against a classical computer. Against a quantum computer we estimate about half of that.
+- The proof has 111 proven bits against a classical computer on mainnet, 103 on devnet. Against a quantum computer we estimate about half of that.
 - A malicious script or extension on the page can ask the app for anything the user can.
 - The relayer sees the address of a fresh wallet when it sends the payout. It does not learn which account it belongs to.
 - The number of active wallets per tier is kept by the site, not by the program: a custom client can go around it. This does not put money at risk.

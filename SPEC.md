@@ -96,7 +96,7 @@ The build decides which sets the program accepts (`scripts/build-program.sh`). T
 | `set3` | 1, 2, 3 | testing the transition, localnet |
 | `mainnet` | 3 only | mainnet, localnet |
 
-`params` in `pool.json` sets which set the account proves with and which one the relayer takes: 2 on devnet. With the mainnet cluster and another number `pool.json` does not load. The set number is visible on chain, so it is the same for everyone on one network. Numbers from 100: measurement builds only. The figures are in `docs/core-report.md`.
+`params` in `pool.json` sets which set the account proves with and which one the relayer takes: 2 on devnet, 3 on mainnet. With the mainnet cluster and another number `pool.json` does not load. The set number is visible on chain, so it is the same for everyone on one network. Numbers from 100: measurement builds only. The figures are in `docs/core-report.md`.
 
 Prover for the browser: `crates/wasm/js/prover.mjs` and `zqash_prover.wasm` next to it (`prove`, `verify`, `hashPair`).
 

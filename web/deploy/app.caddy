@@ -16,6 +16,9 @@ header @page Strict-Transport-Security "max-age=31536000"
 @plain not path /assets/* /worker/* /api/* /admin*
 header @hashed Cache-Control "public, max-age=31536000, immutable"
 header @plain Cache-Control "no-cache"
+# How it works lives on the landing page, there is one copy of it.
+@how path /how-it-works /how-it-works.html
+redir @how https://zqash.xyz/how-it-works 302
 handle {
 	root * /opt/zqash/web/current
 	try_files {path} {path}.html

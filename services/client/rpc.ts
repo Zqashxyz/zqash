@@ -10,12 +10,20 @@ export class RpcError extends Error {
 }
 /** The nodes do not answer right now. This is always temporary. */
 export class RpcDown extends Error {}
+/** None of the nodes serves this method. */
+export class RpcRefused extends Error {
+  constructor(method: string) {
+    super(`${method}: no node serves it`);
+  }
+}
 
 interface Host {
   url: string;
   nextAt: number;
   coolUntil: number;
   strikes: number;
+  /** methods this node does not serve: public nodes close the heavy ones */
+  refused: Set<string>;
 }
 /** It lags, is overloaded or keeps no history: we ask another node. */
 const ROTATE = new Set([-32004, -32005, -32007, -32014, -32016, 429]);
@@ -29,16 +37,17 @@ export class Rpc {
   readonly stats: { calls: number; limited: number }[];
   constructor(urls: string[], o: { paceMs?: number; timeoutMs?: number; tries?: number } = {}) {
     if (!urls.length) throw new Error("rpc: there are no nodes");
-    this.#hosts = urls.map((url) => ({ url, nextAt: 0, coolUntil: 0, strikes: 0 }));
+    this.#hosts = urls.map((url) => ({ url, nextAt: 0, coolUntil: 0, strikes: 0, refused: new Set() }));
     this.#o = { paceMs: 120, timeoutMs: 15_000, tries: 8, ...o };
     this.stats = urls.map(() => ({ calls: 0, limited: 0 }));
   }
   async call<T = any>(method: string, params: unknown[] = []): Promise<T> {
     let last = "";
     for (let i = 0; i < this.#o.tries; i++) {
-      const now = Date.now();
-      let n = this.#hosts.findIndex((h) => h.coolUntil <= now);
-      if (n < 0) n = this.#hosts.reduce((a, h, j) => (h.coolUntil < this.#hosts[a]!.coolUntil ? j : a), 0);
+      const now = Date.now(), able = this.#hosts.filter((h) => !h.refused.has(method));
+      if (!able.length) throw new RpcRefused(method);
+      const best = able.find((h) => h.coolUntil <= now) ?? able.reduce((a, h) => (h.coolUntil < a.coolUntil ? h : a));
+      const n = this.#hosts.indexOf(best);
       const h = this.#hosts[n]!, at = Math.max(now, h.nextAt, h.coolUntil);
       h.nextAt = at + this.#o.paceMs;
       if (at > now) await sleep(at - now);
@@ -60,6 +69,12 @@ export class Rpc {
         continue;
       }
       const code = j?.error?.code, limited = r.status === 429 || code === 429;
+      // Not a limit but a refusal of this very method: waiting does not help, the other methods of this node work.
+      if (r.status === 403 && code !== undefined && code !== 403 && !limited) {
+        h.refused.add(method);
+        i--;
+        continue;
+      }
       if (!r.ok || !j || ROTATE.has(code)) {
         last = `HTTP ${r.status} ${code ?? ""}`;
         if (limited) this.stats[n]!.limited++;

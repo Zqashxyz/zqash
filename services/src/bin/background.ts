@@ -18,7 +18,7 @@ const account = await Account.open({
   ports: { feed: new HttpFeed(feed), relay, chain, quotes, prover: wasmProver(await loadWasm(), file.params) },
 }, true);
 const background = new Background({
-  account, chain, mains, relayFee: async (asset) => (await relay.info()).fee[asset]!,
+  account, chain, mains, relayFee: async (asset) => (await relay.info()).fee[asset]!, relayer: async () => (await relay.info()).relayer,
   zec: { mint: pool.mints[0]!, rate: async () => { const r = (await quotes.rates())[1]!; return Number(r.amountOut) / Number(r.amountIn); } },
   controlPath: env("ZQASH_BACKGROUND_CONTROL", join(own, "control.json")), statePath: join(own, "state.json"), ledgerPath: join(own, "ledger.json"),
 });

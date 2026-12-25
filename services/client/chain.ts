@@ -1,7 +1,7 @@
 import { PublicKey } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { base64, unbase64, type Chain, type TokenAccount } from "../../packages/account/src/index.ts";
-import { RpcError, type Rpc } from "./rpc.ts";
+import { RpcError, RpcRefused, type Rpc } from "./rpc.ts";
 
 export interface RawAccount {
   owner: string;
@@ -30,7 +30,46 @@ export class RpcChain implements Chain {
     const r = await this.rpc.call("getMultipleAccounts", [keys.map(String), { commitment: "confirmed", encoding: "base64" }]);
     return r.value.map(parse);
   }
+  /** Public nodes without a key refuse the search by owner. Then we find the accounts in the history of the address, which they do serve. */
   async tokenAccounts(owner: string): Promise<TokenAccount[]> {
+    try {
+      return await this.#tokenAccountsByOwner(owner);
+    } catch (e) {
+      if (!(e instanceof RpcRefused)) throw e;
+      return this.#tokenAccountsFromHistory(owner);
+    }
+  }
+  /** What the history of an owner has shown so far: the next look reads only new transactions. */
+  readonly #found = new Map<string, { last?: string; accounts: Set<string> }>();
+  async #tokenAccountsFromHistory(owner: string): Promise<TokenAccount[]> {
+    const have = this.#found.get(owner) ?? { accounts: new Set<string>() }, fresh: string[] = [];
+    for (let before: string | undefined; ; ) {
+      const page = await this.rpc.call<{ signature: string; err: unknown }[]>("getSignaturesForAddress", [owner, { limit: 1000, commitment: "confirmed", ...(have.last && { until: have.last }), ...(before && { before }) }]);
+      fresh.push(...page.map((x) => x.signature));
+      if (page.length < 1000) break;
+      before = page.at(-1)!.signature;
+    }
+    const accounts = new Set(have.accounts);
+    for (let i = 0; i < fresh.length; i += 6) {
+      await Promise.all(fresh.slice(i, i + 6).map(async (s) => {
+        const t = await this.rpc.call("getTransaction", [s, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 1 }]);
+        if (!t) throw new Error("nodes do not return the transaction yet");
+        const keys: string[] = [...t.transaction.message.accountKeys, ...(t.meta?.loadedAddresses?.writable ?? []), ...(t.meta?.loadedAddresses?.readonly ?? [])];
+        for (const b of [...(t.meta?.preTokenBalances ?? []), ...(t.meta?.postTokenBalances ?? [])]) if (b.owner === owner) accounts.add(keys[b.accountIndex]!);
+      }));
+    }
+    this.#found.set(owner, { ...(fresh[0] ?? have.last ? { last: fresh[0] ?? have.last! } : {}), accounts });
+    const list = [...accounts], out: TokenAccount[] = [];
+    for (let i = 0; i < list.length; i += 100) {
+      const part = list.slice(i, i + 100), data = await this.accounts(part);
+      for (const [n, a] of data.entries()) {
+        const program = [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].find((p) => p.toBase58() === a?.owner);
+        if (a && program) out.push({ address: new PublicKey(part[n]!), program, lamports: a.lamports, data: a.data });
+      }
+    }
+    return out;
+  }
+  async #tokenAccountsByOwner(owner: string): Promise<TokenAccount[]> {
     const out: TokenAccount[] = [];
     for (const program of [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID]) {
       const r = await this.rpc.call("getTokenAccountsByOwner", [owner, { programId: program.toBase58() }, { commitment: "confirmed", encoding: "base64" }]);

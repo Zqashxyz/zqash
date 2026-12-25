@@ -18,7 +18,7 @@ export function loadPool() {
 }
 /** Public nodes in order, Helius last. */
 export function loadChain(cluster: PoolFile["cluster"]): RpcChain {
-  const urls = env("ZQASH_RPC", cluster === "devnet" ? "https://api.devnet.solana.com" : "http://127.0.0.1:8899").split(",");
+  const urls = env("ZQASH_RPC", cluster === "devnet" ? "https://api.devnet.solana.com" : cluster === "localnet" ? "http://127.0.0.1:8899" : undefined).split(",");
   const key = process.env.HELIUS_API_KEY;
   if (key && cluster === "devnet") urls.push(`https://devnet.helius-rpc.com/?api-key=${key}`);
   return new RpcChain(new Rpc(urls, { paceMs: cluster === "localnet" ? 0 : 120 }));

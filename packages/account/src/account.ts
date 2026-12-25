@@ -8,7 +8,7 @@ import type { OrderTerms } from "./events.ts";
 import { AccountKey, importKeyFile, type FreshWallet, type Scope } from "./keys.ts";
 import { Scanner, emptyLedger, type Fact, type Ledger, type OwnNote } from "./ledger.ts";
 import { NoteKind, SOL, commitment, deriveNote, encryptNote, nullifier, randomNoteNumber } from "./note.ts";
-import type { MainWallet, Ports } from "./ports.ts";
+import type { MainWallet, Ports, QueuePlace } from "./ports.ts";
 import { CLOSE_BATCH, DEPOSIT_UNITS, budgetIxs, depositIx, mintOf, networkFee, planSweep, splitDeposit, transaction, type PoolConfig, type SweepPlan } from "./solana.ts";
 import { Action, type Statement, type Witness, type WitnessInput } from "./statement.ts";
 import { ticketData, type Ticket } from "./tickets.ts";
@@ -62,6 +62,8 @@ export interface SpendOp {
   plan?: { fee: bigint; relayer: string; dummies: [Digest, Digest]; ct1: Uint8Array; ct2: Uint8Array; change: bigint; order?: { terms: OrderTerms; refundCt: Uint8Array; outCt: Uint8Array } };
   statement?: Statement;
   nf1?: string;
+  /** place in the relayer queue at the last look */
+  queue?: QueuePlace;
   failures: number;
   error?: string;
   createdAt: number;
@@ -510,7 +512,10 @@ export class Account {
         // The ticket was not accepted: the request did not start, the money is in place. Without a cancel the account would send the same ticket forever.
         else if (s.state === "rejected" && s.reason.startsWith("ticket")) Object.assign(o, { state: "cancelled", error: s.reason });
         else if (s.state === "rejected") Object.assign(o, { state: "waiting", failures: o.failures + 1, error: s.reason });
-        else return;
+        else {
+          if (s.queue?.ahead === o.queue?.ahead && s.queue?.wait === o.queue?.wait) return;
+          o.queue = s.queue;
+        }
         return this.#save();
       }
       case "ordered": {

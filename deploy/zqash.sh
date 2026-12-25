@@ -3,9 +3,9 @@
 #   deploy/zqash.sh <ssh key> <root@server> <command>
 #
 #   server              clean Ubuntu 24.04: Docker, Caddy, firewall, user, folders, settings, Caddyfile
-#   all                 release services, admin panel, site and backups (one after another, tests run before each)
-#   services | panel | web | backup      release one of them
-#   rollback <services|panel|web>        return to the previous release
+#   all                 release services, admin panel, app, landing page and backups (one after another, tests run before each)
+#   services | panel | web | landing | backup      release one of them
+#   rollback <services|panel|web|landing>          return to the previous release
 #   copy <folder>       make a backup now, check it and download it
 #   restore <archive>   put a backup on a NEW server. Refuses if keys are already there
 #   status              what is running and whether it answers
@@ -35,6 +35,7 @@ services/tiers/deploy/panel.env.example etc/panel.env 600
 services/deploy/relay.caddy etc/relay.caddy 644
 services/tiers/deploy/panel.caddy etc/panel.caddy 644
 web/deploy/app.caddy etc/app.caddy 644
+landing/deploy/site.caddy etc/site.caddy 644
 LIST
   put deploy/Caddyfile "$host:/etc/caddy/Caddyfile.zqash"
   run "set -e; caddy validate --adapter caddyfile --config /etc/caddy/Caddyfile.zqash; [ ! -f /etc/caddy/Caddyfile ] || cp -p /etc/caddy/Caddyfile /etc/caddy/Caddyfile.before-zqash; mv /etc/caddy/Caddyfile.zqash /etc/caddy/Caddyfile; systemctl reload-or-restart caddy"
@@ -43,6 +44,7 @@ LIST
 services) services/deploy/deploy.sh "$key" "$host" ;;
 panel) services/tiers/deploy/deploy.sh "$key" "$host" ;;
 web) web/deploy/deploy.sh "$key" "$host" ;;
+landing) landing/deploy/deploy.sh "$key" "$host" ;;
 backup)
   run "install -d -m 700 /opt/zqash/backups; install -d -m 755 /opt/zqash/backup"
   put deploy/backup/backup.mjs deploy/backup/compose.yml "$host:/opt/zqash/backup/"
@@ -52,12 +54,12 @@ all)
   # The ticket key is created together with the admin panel and the relayer does not start without it: the panel goes ahead.
   "$0" "$key" "$host" panel
   pub=$(run "cd /opt/zqash/panel && docker compose exec -T tiers node -e 'fetch(\"http://127.0.0.1:8730/v1/config\").then(r=>r.json()).then(j=>console.log(j.ticketKey))'" | tail -1)
-  grep -q "$pub" web/src/token/config.ts || { echo "The ticket key on the server is new: $pub. Put it into web/src/token/config.ts (ticketKey) and repeat"; exit 1; }
-  for c in services web backup; do "$0" "$key" "$host" "$c"; done
+  grep -q "$pub" web/src/config.ts || { echo "The ticket key on the server is new: $pub. Put it into web/src/config.ts (ticketKey) and repeat"; exit 1; }
+  for c in services web landing backup; do "$0" "$key" "$host" "$c"; done
   "$0" "$key" "$host" status
   ;;
 rollback)
-  case $arg in services) f=services/deploy/deploy.sh ;; panel) f=services/tiers/deploy/deploy.sh ;; web) f=web/deploy/deploy.sh ;; *) echo "rollback services|panel|web"; exit 1 ;; esac
+  case $arg in services) f=services/deploy/deploy.sh ;; panel) f=services/tiers/deploy/deploy.sh ;; web) f=web/deploy/deploy.sh ;; landing) f=landing/deploy/deploy.sh ;; *) echo "rollback services|panel|web|landing"; exit 1 ;; esac
   "$f" "$key" "$host" rollback
   ;;
 copy)
@@ -84,10 +86,10 @@ restore)
   echo "the backup is in place. Next: $0 <key> <server> all"
   ;;
 status)
-  run 'for d in /opt/zqash /opt/zqash/panel /opt/zqash/backup; do (cd $d && docker compose ps --format "{{.Service}} {{.State}}"); done; for d in services panel web; do echo "release $d: $(readlink /opt/zqash/$d/current)"; done; ls /opt/zqash/backups | tail -1; df -h / | tail -1'
+  run 'for d in /opt/zqash /opt/zqash/panel /opt/zqash/backup; do (cd $d && docker compose ps --format "{{.Service}} {{.State}}"); done; for d in services panel web site; do echo "release $d: $(readlink /opt/zqash/$d/current)"; done; ls /opt/zqash/backups | tail -1; df -h / | tail -1'
   # We ask the server itself, not the domain: on a new server DNS may still point to the old one. The domain comes from its settings.
   run 'site=$(sed -n "s/^ZQASH_SITE=//p" /opt/zqash/etc/panel.env); relay=$(sed -n "s|^ZQASH_RELAY_URL=https://||p" /opt/zqash/etc/panel.env)
-for u in $site/ $site/how-it-works $site/api/v1/config $site/admin/ $relay/health $relay/feed/index.json; do
+for u in ${site#app.}/ ${site#app.}/how-it-works $site/ $site/api/v1/config $site/admin/ $relay/health $relay/feed/index.json; do
   h=${u%%/*}; set -- $(curl -sk -o /dev/null -w "%{http_code} %{ssl_verify_result}" --max-time 15 --resolve "$h:443:127.0.0.1" "https://$u")
   [ "$2" = 0 ] && c="" || c=" (certificate is not public)"; echo "$1 https://$u$c"
 done'

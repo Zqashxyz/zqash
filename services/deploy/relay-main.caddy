@@ -1,0 +1,19 @@
+# /opt/zqash-main/etc/relay-main.caddy: the relayer and the pool data of mainnet, https://relay.zqash.xyz/main
+handle_path /main/feed/* {
+	root * /opt/zqash-main/data/feed
+	header Access-Control-Allow-Origin *
+	header Cache-Control "no-cache"
+	encode zstd gzip
+	file_server
+}
+handle_path /main/* {
+	request_body {
+		max_size 200KB
+	}
+	reverse_proxy 127.0.0.1:8810 {
+		header_up -Cookie
+		header_up -User-Agent
+		header_up -Referer
+		header_up -Authorization
+	}
+}

@@ -1,5 +1,6 @@
 # /opt/zqash/backup/compose.yml. Copies are in /opt/zqash/backups, root access only. The container has no network.
-name: zqash-backup
+# A second copy (mainnet next to devnet): ZQASH_ROOT and ZQASH_STACK in a .env file next to this one.
+name: ${ZQASH_STACK:-zqash}-backup
 services:
   backup:
     image: node:24-slim
@@ -15,11 +16,11 @@ services:
     tmpfs: ["/tmp:mode=700,size=256m"]
     command: ["node", "--disable-warning=ExperimentalWarning", "/backup/backup.mjs"]
     volumes:
-      - "/opt/zqash/backup:/backup:ro"
-      - "/opt/zqash/etc:/src/etc:ro"
-      - "/opt/zqash/keys:/src/keys:ro"
-      - "/opt/zqash/data:/src/data:ro"
-      - "/opt/zqash/backups:/backups"
+      - "${ZQASH_ROOT:-/opt/zqash}/backup:/backup:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/etc:/src/etc:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/keys:/src/keys:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/data:/src/data:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/backups:/backups"
     logging:
       driver: json-file
       options:

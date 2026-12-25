@@ -35,10 +35,10 @@ export function AddFunds({ v: view, main, back, onConnect, onStart }: { v: View;
     return () => ((on = false), clearInterval(t));
   }, [main?.address]);
   // Left for the network fee.
-  const spare = have && (id === 1 ? have[1]! - 10_000n : have[2]!), max = spare !== undefined ? (spare > 0n ? (spare * 10_000n) / BigInt(10_000 + feeBps) : 0n) : undefined;
-  const chips = a.ladder.map((x) => parse(x, id)!).filter((x) => x >= a.minDeposit && (max === undefined || x <= max)).slice(0, 5);
+  const spare = have && (id === 1 ? have[1]! - 100_000n : have[2]!), max = spare !== undefined ? (spare > 0n ? (spare * 10_000n) / BigInt(10_000 + feeBps) : 0n) : undefined, most = config.maxDeposit[id];
+  const chips = a.ladder.map((x) => parse(x, id)!).filter((x) => x >= a.minDeposit && (max === undefined || x <= max) && (!most || x <= most)).slice(0, 5);
   // A wallet with ZEC only: without SOL for the fee the network does not accept the transaction, we say so before the signature.
-  const error = v && id !== 1 && have && have[1]! < 10_000n ? "Your wallet needs a little SOL for the network fee." : amountError(v, id, a.minDeposit, max, `Your wallet has ${money(have?.[id] ?? 0n, id)}.`);
+  const error = v && id !== 1 && have && have[1]! < 100_000n ? "Your wallet needs a little SOL for the network fee." : v && most && v > most ? `Up to ${money(most, id)} at a time.` : amountError(v, id, a.minDeposit, max, `Your wallet has ${money(have?.[id] ?? 0n, id)}.`);
   return (
     <Panel title="Add funds" back={back}>
       <AssetPicker value={id} set={(n) => { setId(n); setText(""); }} label="Coin" />
