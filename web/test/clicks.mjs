@@ -90,18 +90,17 @@ for (const size of sizes.split(",")) {
   await view(c, size + " app welcome", go(app + "/"));
   await view(c, size + " app connect", go(app + "/", async (p) => {
     // Another page of this context may have connected the wallet meanwhile, the site remembers it.
-    for (let i = 0; i < 5 && !(await p.locator('[data-test="connect"]').count()); i++) { await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(500); }
-    await p.locator('[data-test="connect"]').click();
+    for (let i = 0; i < 5 && !(await p.locator('[data-test="more-wallets"]').count()); i++) { await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(500); }
+    await p.locator('[data-test="more-wallets"]').click();
     await p.waitForTimeout(300);
   }));
-  await view(c, size + " app open account", go(app + "/", async (p) => { await p.locator('[data-test="have-key"]').click(); await p.waitForTimeout(300); }));
+  await view(c, size + " app wrong key", go(app + "/", async (p) => { await p.locator('[data-test="key-text"]').fill("hello"); await p.locator('[data-test="key-submit"]').click(); await p.waitForTimeout(500); }));
   // An open account: the storage of this context keeps it for all the pages below.
   const s = await b.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, acceptDownloads: true, permissions: ["clipboard-read", "clipboard-write"] });
   s.on("console", (m) => m.type() !== "log" && (m.location()?.url ?? app).startsWith(app) && problems.push(`${size} ${m.text()}`));
   await injectWallet(s, Keypair.generate());
   const q = await s.newPage();
   await q.goto(app);
-  await q.locator('[data-test="have-key"]').click();
   await q.locator('[data-test="key-input"]').setInputFiles(keyFile);
   await q.locator('#left a.row[href*="/tx/"]').first().waitFor({ state: "attached", timeout: 60_000 });
   const inside = (f) => async () => { const p = await s.newPage(); await p.goto(app); await p.locator('[data-test="balance"]').waitFor({ state: "attached" }); await p.waitForFunction(() => document.querySelector('#left a.row[href*="/tx/"]')); await p.waitForTimeout(500); await f?.(p); await p.waitForTimeout(400); return p; };

@@ -30,6 +30,7 @@ const TEXT: Record<Problem, string> = {
   "no-ticket": "Sign in with your main wallet once to get fresh wallets.",
   "tickets-elsewhere": "Another account already took this main wallet's fresh wallets for this month. Nothing was sent. Open that account or connect another main wallet. If you continue, you can only withdraw from here.",
   "price-moved": "The price moved. Nothing was spent, try again.",
+  "no-answer": "Your wallet didn't answer. Open it and try again.",
   "terms-changed": "Your deposit fee changed. Cancel and add funds again.",
 };
 export const problemText = (p: Problem) => TEXT[p];

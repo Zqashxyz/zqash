@@ -8,7 +8,6 @@ const b = await chromium.launch({ executablePath: chrome, args: ["--no-sandbox"]
 let failed = 0;
 await c.route("**/feed/rates.json", (r) => (failed < 2 ? (failed++, r.abort()) : r.continue()));
 await p.goto(url);
-await p.locator('[data-test="have-key"]').click();
 await p.locator('[data-test="key-input"]').setInputFiles(keyFile);
 await p.locator('[data-test="go-issue"]').click();
 await p.waitForFunction(() => document.querySelector("#amount")?.value); // the site filled in its own amount, typing is possible now

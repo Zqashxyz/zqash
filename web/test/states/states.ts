@@ -1,7 +1,7 @@
 // Every screen of the app as data. Amounts agree with each other: the balance follows from the history. Addresses and signatures are real ones from devnet.
 import { parse } from "../../src/lib/money.ts";
 import type { Nav } from "../../src/lib/nav.ts";
-import type { HistoryView, OpView, View, WalletView } from "../../src/protocol.ts";
+import type { HistoryView, OpView, Problem, View, WalletView } from "../../src/protocol.ts";
 
 export interface State {
   view: View | null;
@@ -10,6 +10,11 @@ export interface State {
   nav: Nav;
   boot?: "never" | "fail";
   found?: boolean;
+  /** wallets found in the browser, two by default, and what they do when asked to connect */
+  wallets?: string[];
+  wallet?: "hang" | "deny";
+  /** what the account says to a key */
+  key?: Problem;
   /** what the driver does after opening: selector and text, or a click */
   acts?: [string, string?][];
 }
@@ -55,7 +60,7 @@ const token = (v: View, wallets = 5) => {
 };
 
 type Make = () => State;
-const start = (o: Partial<State> = {}, main = false): Make => () => ({ view: null, main, nav: { page: "home" }, ...o });
+const start = (o: Partial<State> = {}, main = false): Make => () => ({ view: null, main, nav: { page: "home" }, wallets: ["Phantom", "Solflare", "Backpack"], ...o });
 const saving = (acts: State["acts"]): Make => () => ({ view: { ...empty(), backedUp: false }, main: true, nav: { page: "home" }, ...(acts && { acts }) });
 const home = (nav: Partial<Nav> = {}, edit?: (v: View) => void, o: Partial<State> = {}): Make => () => { const v = full(); edit?.(v); return { view: v, main: true, nav: { page: "home", ...nav }, ...o }; };
 const add = (o: Partial<OpView>, main = true): Make => home({ panel: { at: "op", id: "d" } }, (v) => void v.ops.unshift(op({ id: "d", kind: "deposit", step: "wallet", amount: S("2"), from: MAIN, ...o })), { main });
@@ -68,11 +73,13 @@ const ready = (found: boolean): Make => home({ panel: { at: "op", id: "wait" } }
   v.history.unshift({ type: "issue", asset: 1, amount: S("1"), address: W[0]!, walletIndex: 0, signature: TX.issue, time: TODAY });
   v.ops = [op({ id: "wait", kind: "issue", step: "done", to: W[0]!, walletIndex: 0 })];
 }, { found });
-const AMOUNT = "#amount", ZEC = '[data-test="coin"]';
+const AMOUNT = "#amount", ZEC = '[data-test="coin"]', KEY = '[data-test="key-text"]', PHANTOM: [string] = ['[data-test="wallet-Phantom"]'], OPEN: [string] = ['[data-test="key-submit"]'], SAVE: [string] = ['[data-test="save-key"]'], FILE: [string, string] = ['[data-test="key-input"]', "zqash-account-key.json"];
 
 export const states: Record<string, Make> = {
-  welcome: start(), connect: start({ nav: { page: "home", start: "connect" } }), create: start({}, true), "save-key": saving([]), "save-key-2": saving([['[data-test="save-key"]']]), "save-key-wrong": saving([['[data-test="save-key"]'], ['[data-test="key-input"]', "old-key.json"]]),
-  "open-account": start({ nav: { page: "home", start: "restore" } }), "open-password": start({ nav: { page: "home", start: "restore" }, acts: [['[data-test="key-input"]', "zqash-account-key.json"]] }), ready: () => ({ view: empty(), main: true, nav: { page: "home", start: "ready" } }), boot: start({ boot: "never" }), blocked: start({ boot: "fail" }),
+  // Before the account. The names are those of the design.
+  start: start(), wait: start({ wallet: "hang", acts: [PHANTOM] }), connected: start({}, true), making: start({ acts: [['[data-test="create"]']] }, true), error: start({ wallet: "deny", acts: [PHANTOM] }), "no-wallet": start({ wallets: ["Phantom", "Solflare"] }), more: start({ wallets: ["Phantom", "Solflare"], acts: [['[data-test="more-wallets"]']] }),
+  "key-wrong": start({ key: "not-a-key", acts: [[KEY, "hello"], OPEN] }), "key-damaged": start({ key: "damaged", acts: [[KEY, "zq1q8f3m"], OPEN] }), "key-password": start({ key: "password-needed", acts: [FILE] }), "key-password-wrong": start({ key: "password-needed", acts: [FILE, ['[data-test="key-password"]', "qwerty"], OPEN] }),
+  "save-1": saving([]), "save-password": saving([['[data-test="add-password"]']]), "save-2": saving([SAVE]), "save-2-paste": saving([SAVE, ['[data-test="key-paste"]']]), "save-2-wrong": saving([SAVE, FILE]), ready: () => ({ view: empty(), main: true, nav: { page: "home", start: "ready" } }), boot: start({ boot: "never" }), blocked: start({ boot: "fail" }),
   home: home(), "home-new": () => ({ view: empty(), main: true, nav: { page: "home" } }), "home-hidden": home({}, undefined, { acts: [[".eyeb"]] }), "home-loading": () => ({ view: { ...empty(), synced: false }, main: true, nav: { page: "home" } }), "home-offline": home({}, (v) => void (v.online = false)),
   add: home({ panel: { at: "add" } }, undefined, { acts: [[AMOUNT, "2"]] }), "add-error": home({ panel: { at: "add" } }, undefined, { acts: [[AMOUNT, "40"]] }), "add-connect": home({ panel: { at: "add" } }, undefined, { main: false, acts: [[AMOUNT, "1"]] }),
   "issue-zec": home({ panel: { at: "issue" } }, undefined, { acts: [[ZEC], [AMOUNT, "0.5"]] }), "issue-error": home({ panel: { at: "issue" } }, undefined, { acts: [[AMOUNT, "25"]] }), "issue-min": home({ panel: { at: "issue" } }, undefined, { acts: [[AMOUNT, "0.01"]] }),

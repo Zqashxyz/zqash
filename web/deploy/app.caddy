@@ -6,9 +6,9 @@ encode zstd gzip
 @page not path /worker/* /api/* /admin*
 # Account workers: only the relayer and the Solana node. Sign-in and any other addresses are unreachable from here.
 header @worker Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https://relay.zqash.xyz https://api.devnet.solana.com"
-header @page Content-Security-Policy "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
-# When sign-in goes through Privy, replace the @page line with this one. It does not affect the workers.
-# header @privy Content-Security-Policy "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; connect-src 'self' https://auth.privy.io https://explorer-api.walletconnect.com; frame-src https://auth.privy.io; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+# The page may also talk to Privy, the sign-in, and to nobody else. Privy keeps the session in a frame of its own.
+# From their list (docs.privy.io, Content Security Policy) we leave out WalletConnect, Coinbase, their Solana nodes and the captcha: all of that is off here.
+header @page Content-Security-Policy "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://auth.privy.io; frame-src https://auth.privy.io; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
 # After launch deploy/launch.sh puts a file here that opens the app to search engines. /admin and /api stay closed.
 import /opt/zqash/etc/launch/app*.caddy
 header @page X-Frame-Options DENY

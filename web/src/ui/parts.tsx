@@ -1,5 +1,5 @@
 // Small blocks every screen is made of. Class names come from the design, see app.css.
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from "react";
 import type { WalletApp } from "../config.ts";
 import { asset, format, money, parse } from "../lib/money.ts";
 import { errorText } from "../lib/problems.ts";
@@ -12,7 +12,7 @@ export function Icon({ n, c = "", style }: { n: IconName; c?: string; style?: CS
 }
 export const XMark = () => <svg className="i f s" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.2 2.3h3.3l-7.2 8.2 8.5 11.2h-6.7l-5.2-6.8-6 6.8H1.7l7.7-8.8L1.3 2.3h6.8l4.7 6.2zm-1.2 17.5h1.8L7.1 4.1h-2z" /></svg>;
 const Eyes = () => <>{([1, 3] as const).map((i) => <g className="eye" key={i}><path d={CAT[i]} fill="#fff" /><g className="pup"><path d={CAT[i === 1 ? 2 : 4]} fill="#1B1A1A" /></g></g>)}</>;
-export const Cat = ({ c = "cat" }: { c?: string }) => <svg className={c} viewBox="32.8 31.21 232.06 137.62" aria-hidden="true"><path className="b" d={CAT[0]} fill="#1B1A1A" /><Eyes /></svg>;
+export const Cat = ({ c = "cat", box }: { c?: string; box?: Ref<SVGSVGElement> }) => <svg className={c} ref={box} viewBox="32.8 31.21 232.06 137.62" aria-hidden="true"><path className="b" d={CAT[0]} fill="#1B1A1A" /><Eyes /></svg>;
 const DOTS = Array.from({ length: 16 }, (_, i) => (i * 22.5 * Math.PI) / 180);
 export const Seal = () => (
   <div className="seal"><svg viewBox="0 0 128 128" aria-hidden="true">

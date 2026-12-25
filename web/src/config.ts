@@ -30,12 +30,11 @@ export const network = NETWORKS[import.meta.env?.VITE_NETWORK === "mainnet" ? "m
 export const config = {
   /** rpc: public nodes, the next one is asked only while the previous one does not answer. rpcWithout: PublicNode refuses this method, tokens are found in the history of the wallet. Do not put a provider key here and do not send these requests through our server: it would see whose wallets they are. Add a new address to deploy/app.caddy too. */
   ...network,
-  /** "wallet": straight through the wallet. "privy": through Privy, once Solana sign-in is on in its settings. */
-  login: (import.meta.env?.VITE_LOGIN === "privy" ? "privy" : "wallet") as "wallet" | "privy",
-  privyAppId: import.meta.env?.VITE_PRIVY_APP_ID ?? "",
+  /** Only in a build with sign-in through Privy (VITE_LOGIN=privy). */
+  privyAppId: import.meta.env?.VITE_LOGIN === "privy" ? import.meta.env.VITE_PRIVY_APP_ID ?? "" : "",
   x: "https://x.com/Zqashxyz",
   /** The landing page and its sections. */
-  site: { home: "https://zqash.xyz/", how: "https://zqash.xyz/how-it-works", faq: "https://zqash.xyz/#faq" },
+  site: { home: "https://zqash.xyz/", how: "https://zqash.xyz/how-it-works", faq: "https://zqash.xyz/#faq", code: "https://github.com/Zqashxyz/zqash" },
   /** Random issue delay, seconds. */
   delay: { min: 120, max: 600 },
   assets: {

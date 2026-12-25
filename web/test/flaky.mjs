@@ -8,7 +8,6 @@ const b = await chromium.launch({ executablePath: chrome, args: ["--no-sandbox"]
 let failing = false, failed = 0;
 await c.route("**/v1/info", (r) => (failing && failed < 2 ? (failed++, r.abort()) : r.continue()));
 await p.goto(url);
-await p.locator('[data-test="have-key"]').click();
 await p.locator('[data-test="key-input"]').setInputFiles(keyFile);
 await p.waitForFunction(() => /Balance/.test(document.body.innerText) && document.querySelector('[data-test="go-issue"]'), null, { timeout: 60_000 });
 await p.waitForTimeout(4000);

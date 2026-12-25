@@ -4,28 +4,17 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { serve } from "./server.mjs";
 
-const [chrome, shots, sizes = "1280x720,1440x900,1904x1272,2304x1296,2560x1440,390x844", only = "all", design] = process.argv.slice(2);
+const [chrome, shots, sizes = "1280x720,1440x900,1904x1272,2304x1296,2560x1440,820x1180,390x844", only = "all", design] = process.argv.slice(2);
 mkdirSync(shots, { recursive: true });
 const srv = await serve(0, "dist-states"), url = `http://127.0.0.1:${srv.address().port}/`, b = await chromium.launch({ executablePath: chrome, args: ["--no-sandbox"] });
-const MAIN = "38xAPcdYa5WBw1Af1Sz83xpUzHcWaks11EehmNRqDPPb";
 let bad = 0;
 const names = only === "all" ? await (async () => { const p = await b.newPage(); await p.goto(url); const l = await p.evaluate(() => globalThis.__names); await p.close(); return l; })() : only.split(",");
 const differ = design && (await b.newPage());
 for (const size of sizes.split(",")) {
   const [width, height] = size.split("x").map(Number), phone = width < 820, problems = [];
   const c = await b.newContext({ viewport: { width, height }, reducedMotion: "reduce", timezoneId: "UTC", hasTouch: phone, isMobile: phone, acceptDownloads: true });
-  await c.addInitScript((address) => {
-    // Two wallets are found in the browser, like on the design. The clipboard is closed: then the key is shown to copy by hand.
-    const add = (name) => {
-      const account = { address, publicKey: new Uint8Array(32), chains: ["solana:devnet"], features: [] }, w = { version: "1.0.0", name, icon: "data:image/svg+xml;base64,", chains: ["solana:devnet"], accounts: [], features: { "standard:connect": { connect: async () => ({ accounts: [account] }) }, "solana:signTransaction": {} } };
-      const register = (api) => api.register(w);
-      dispatchEvent(Object.assign(new Event("wallet-standard:register-wallet"), { detail: register }));
-      addEventListener("wallet-standard:app-ready", (e) => register(e.detail));
-    };
-    add("Phantom");
-    add("Solflare");
-    Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { throw new Error("closed"); } } });
-  }, MAIN);
+  // The clipboard is closed: then the key is shown to copy by hand.
+  await c.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: { writeText: async () => { throw new Error("closed"); } } }));
   for (const name of names) {
     const p = await c.newPage();
     p.on("console", (m) => m.type() !== "log" && problems.push(`${name}: ${m.text()}`));
@@ -40,16 +29,17 @@ for (const size of sizes.split(",")) {
       else await x.fill(text);
     }
     await p.mouse.move(0, 0);
+    if (await p.locator("body.start").count()) await p.evaluate(() => document.activeElement?.blur());
     await p.waitForTimeout(500);
     const m = await p.evaluate(() => {
-      const box = (s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height), app = document.querySelector(".app"), pad = parseFloat(getComputedStyle(app).paddingLeft), start = document.body.classList.contains("start");
-      const l = box(start ? ".split,.pil .card" : "#rail .rnd,.app .card,.moto,.acard"), W = document.documentElement.clientWidth, limit = Math.max(0, (W - 2560) / 2);
+      const box = (s) => [...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height), app = document.querySelector(".app,.sg"), pad = parseFloat(getComputedStyle(app).paddingLeft), start = document.body.classList.contains("start");
+      const l = box(start ? ".sg-top,.sg-p" : "#rail .rnd,.app .card,.moto,.acard"), W = document.documentElement.clientWidth, limit = Math.max(0, (W - 2560) / 2);
       return { pad, left: Math.min(...l.map((r) => r.left)) - limit, right: W - limit - Math.max(...l.map((r) => r.right)), bottom: Math.max(innerHeight, document.documentElement.scrollHeight) - scrollY - Math.max(...l.map((r) => r.bottom)), wide: document.documentElement.scrollWidth - W, tall: document.documentElement.scrollHeight - innerHeight, start,
-        cut: [...document.querySelectorAll(".btn,.pill,.fig,.big,h1,h2,.chips button,.bdg")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline").map((e) => e.textContent.slice(0, 30)) };
+        cut: [...document.querySelectorAll(".btn,.sg-b,.sg-q span,.pill,.fig,.big,h1,h2,.chips button,.bdg")].filter((e) => e.offsetParent && e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline").map((e) => e.textContent.slice(0, 30)) };
     });
     const said = [];
     if (m.wide > 0) said.push(`wider by ${m.wide}`);
-    if (Math.abs(m.left - m.pad) > 1 || Math.abs(m.right - m.pad) > 1) said.push(`side margins ${m.left.toFixed(1)} / ${m.right.toFixed(1)}, must be ${m.pad}`);
+    if (!m.start && (Math.abs(m.left - m.pad) > 1 || Math.abs(m.right - m.pad) > 1)) said.push(`side margins ${m.left.toFixed(1)} / ${m.right.toFixed(1)}, must be ${m.pad}`);
     if (!phone && !m.start && m.bottom - m.pad > 1) said.push(`bottom margin ${m.bottom.toFixed(1)}, must be ${m.pad}`);
     if (!phone && width >= 1280 && height >= 760 && m.tall > 1) said.push(`taller by ${m.tall}`);
     if (m.cut.length && name !== "home-hidden") said.push(`text cut: ${m.cut.join(" | ")}`);
@@ -57,7 +47,7 @@ for (const size of sizes.split(",")) {
     if (design) {
       const d = await c.newPage();
       await d.goto(`${design}?clean#${name}`);
-      if (await d.evaluate((n) => globalThis.ZQ_STATES.includes(n), name)) {
+      if (await d.evaluate((n) => (globalThis.ZQ_STATES ?? globalThis.SG.states.map((s) => s[0])).includes(n), name)) {
         await d.addStyleTag({ content: ".demo{display:none!important}" });
         await d.waitForTimeout(400);
         await d.screenshot({ path: `${shots}/${size}-${name}.design.png` });
@@ -69,6 +59,7 @@ for (const size of sizes.split(",")) {
           for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 60) n++;
           return (n / a.length) * 400;
         }, [x, y]);
+        if (process.env.ZQASH_DIFF) console.log(size, name, part.toFixed(3) + "%");
         if (part > 0.05) said.push(`differs from the design by ${part.toFixed(2)}%`);
       }
       await d.close();

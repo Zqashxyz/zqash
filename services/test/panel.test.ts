@@ -17,6 +17,7 @@ import { Journal } from "../admin/journal.ts";
 import { numbers } from "../admin/numbers.ts";
 import { poolHealth } from "../admin/pool-view.ts";
 import { adminServer } from "../admin/server.ts";
+import { gasState, relayerGas } from "../admin/relayer-gas.ts";
 import { DEFAULTS, SettingsError, checkSettings, settingsReader } from "../admin/settings.ts";
 import { report, scrub } from "../admin/status.ts";
 import { Watch, problems, telegram, type Facts } from "../admin/watch.ts";
@@ -225,15 +226,16 @@ test("background operations: stop button and number checks", async () => {
   await signed("background", { enabled: false });
   assert.equal(JSON.parse(readFileSync(control, "utf8")).enabled, false);
 });
+const gas = (free: bigint, locked: bigint | null = 0n) => ({ free, locked, deposits: locked ? 1 : 0 });
 test("watchdog: calls once, says when it is fixed, reports errors without addresses; Telegram is down: it retries", async () => {
   process.env.ZQASH_STATUS_DIR = join(dir, "status");
-  const facts = (over: Partial<Facts> = {}): Facts => ({ now: NOW, settings: DEFAULTS, beats: [{ service: "relayer", at: NOW, startedAt: 0, failures: 0 }], expected: ["relayer"], pool: null, feedRoot: null, balances: { relayer: ONE }, ...over });
+  const facts = (over: Partial<Facts> = {}): Facts => ({ now: NOW, settings: DEFAULTS, beats: [{ service: "relayer", at: NOW, startedAt: 0, failures: 0 }], expected: ["relayer"], pool: null, feedRoot: null, balances: { relayer: gas(ONE) }, ...over });
   const healthy = await poolHealth(chain, pool), good = { pool: healthy, feedRoot: 0n };
   assert.deepEqual(problems(facts(good)), []);
   vault = ONE;
   assert.deepEqual(problems(facts({ ...good, pool: await poolHealth(chain, pool) })).map((p) => p.id), ["insolvent/1"]);
   vault = 5n * ONE + ONE / 100n;
-  const low = facts({ ...good, balances: { relayer: 5n } });
+  const low = facts({ ...good, balances: { relayer: gas(5n) } });
   telegramUp = false;
   await watch.step(low);
   assert.equal(heard.length, 0);
@@ -262,10 +264,55 @@ test("watchdog: calls once, says when it is fixed, reports errors without addres
 });
 test("the relayer or the filler is low on SOL: a warning below 0.2 SOL, the threshold is in the settings", () => {
   const at = (relayer: bigint, filler: bigint, alerts = DEFAULTS.alerts) =>
-    problems({ now: NOW, settings: { ...DEFAULTS, alerts }, beats: [], expected: [], pool: null, feedRoot: null, balances: { relayer, filler } }).filter((p) => p.id.endsWith("-sol")).map((p) => [p.id, p.level]);
+    problems({ now: NOW, settings: { ...DEFAULTS, alerts }, beats: [], expected: [], pool: null, feedRoot: null, balances: { relayer: gas(relayer), filler } }).filter((p) => p.id.endsWith("-sol")).map((p) => [p.id, p.level]);
   assert.deepEqual(at(ONE / 5n, ONE / 5n), []);
   assert.deepEqual(at(ONE / 5n - 1n, ONE / 5n - 1n), [["relayer-sol", "critical"], ["filler-sol", "warning"]]);
   assert.deepEqual(at(ONE / 5n, ONE / 5n, { relayerSol: 0, fillerSol: 1 }), [["filler-sol", "warning"]]);
+});
+test("the deposit of a running operation is not a shortage", async () => {
+  const at = (free: bigint, locked: bigint | null) => problems({ now: NOW, settings: DEFAULTS, beats: [], expected: [], pool: null, feedRoot: null, balances: { relayer: gas(free, locked) } }).filter((p) => p.id.startsWith("relayer")).map((p) => [p.id, p.level]);
+  assert.deepEqual(at(75_600_000n, 237_700_000n), [], "0.0756 free and 0.2377 locked, as on December 25");
+  assert.deepEqual(at(75_600_000n, 0n), [["relayer-sol", "critical"]]);
+  assert.deepEqual(at(10_000_000n, 100_000_000n), [["relayer-sol", "critical"]], "low even with the deposit");
+  assert.deepEqual(at(75_600_000n, null), [["relayer-deposits", "warning"]], "the nodes are silent: not called a shortage, not hidden");
+  assert.deepEqual(at(ONE, null), []);
+  // The network: buffers by address, what the list knows, and what each look sees.
+  const me = pub(60).toBase58(), prog = pool.programId.toBase58(), LINE = 250_000_000n;
+  let free = 0n, listDown = 0, balanceDown = false, looks = 0, onLook = () => {};
+  const buffers = new Map<string, { lamports: bigint; owner: string }>(), listed = new Set<string>();
+  const net = {
+    balance: async () => { if (balanceDown) throw new Error("no answer"); return free; },
+    accounts: async (k: string[]) => k.map((x) => (x === me ? { owner: "11111111111111111111111111111111", lamports: free, data: new Uint8Array() } : buffers.has(x) ? { ...buffers.get(x)!, data: new Uint8Array() } : null)),
+    rpc: { call: async (m: string, [p, o]: any[]) => {
+      assert.deepEqual([m, p, o.filters[1].memcmp], ["getProgramAccounts", prog, { offset: 8, bytes: me }]);
+      looks++;
+      if (listDown > 0) { listDown--; throw new Error("no answer"); }
+      const r = [...listed].map((pubkey) => ({ pubkey }));
+      onLook();
+      return r;
+    } },
+  } as unknown as RpcChain;
+  const see = async () => { looks = 0; const g = await relayerGas(net, pool.programId, me, LINE, { pauseMs: 1, limitMs: 200 }); return [g.free, g.locked, g.deposits, gasState(g, LINE)]; };
+  const open = (n: number, lamports: bigint, inList = true) => { buffers.set(pub(n).toBase58(), { lamports, owner: prog }); if (inList) listed.add(pub(n).toBase58()); };
+  free = 75_600_000n; open(61, 237_700_000n);
+  assert.deepEqual(await see(), [75_600_000n, 237_700_000n, 1, "ok"]);
+  free = 5_000_000n; open(62, 237_700_000n);
+  assert.deepEqual(await see(), [5_000_000n, 475_400_000n, 2, "ok"], "two deposits");
+  buffers.clear();
+  assert.deepEqual([await see(), looks], [[5_000_000n, 0n, 0, "low"], 3], "the list lags behind, there are no buffers: low, and only after three looks");
+  listed.clear(); free = 75_600_000n; open(61, 237_700_000n, false);
+  onLook = () => listed.add(pub(61).toBase58());
+  assert.deepEqual([await see(), looks], [[75_600_000n, 237_700_000n, 1, "ok"], 2], "the deposit left after the list was read: the second look finds it");
+  onLook = () => { buffers.clear(); free = 313_300_000n; };
+  assert.deepEqual(await see(), [313_300_000n, 0n, 0, "ok"], "it came back between the list and the balance: counted once");
+  onLook = () => {}; free = 75_600_000n; open(61, 237_700_000n); listDown = 2;
+  assert.deepEqual(await see(), [75_600_000n, 237_700_000n, 1, "ok"], "the node answered on the third try");
+  listDown = Infinity;
+  assert.deepEqual(await see(), [75_600_000n, null, 0, "unknown"]);
+  free = LINE;
+  assert.deepEqual(await see(), [LINE, null, 0, "ok"], "enough without the list");
+  balanceDown = true;
+  await assert.rejects(see(), /do not return/);
 });
 test("numbers: users without our operations, a fresh wallet is not counted as a new user", () => {
   const base = { pool: pool.pool.toBytes(), index: 0, rootSeq: 1n, root: [], cm: [], ct: new Uint8Array() } as any;

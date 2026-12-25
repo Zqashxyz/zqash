@@ -11,9 +11,11 @@ if [ "${3:-}" = rollback ]; then
   run "cd $R/web || exit 1; "'set -e; now=$(readlink current); prev=$(ls -d 2* | sort | grep -B1 -x "$now" | head -1); [ "$prev" != "$now" ]; ln -sfn "$prev" next; mv -T next current; echo "was $now, now $prev"'
   exit
 fi
-# Sign-in through Privy (VITE_LOGIN=privy) needs the app id. It comes from the environment, not from the code.
+# Sign-in goes through Privy, for every way to release. VITE_LOGIN=wallet: straight through the wallet, without Privy.
+# The app id is public, it comes from the environment, not from the code. The app secret is never needed here.
+export VITE_LOGIN=${VITE_LOGIN:-privy}
 export VITE_PRIVY_APP_ID=${VITE_PRIVY_APP_ID:-${ZQASH_PRIVY_APP_ID:-}}
-if [ "${VITE_LOGIN:-}" = privy ] && [ -z "$VITE_PRIVY_APP_ID" ]; then echo "VITE_PRIVY_APP_ID is not set" >&2; exit 1; fi
+if [ "$VITE_LOGIN" = privy ] && [ -z "$VITE_PRIVY_APP_ID" ]; then echo "VITE_PRIVY_APP_ID is not set" >&2; exit 1; fi
 npm test
 npm run build
 rel=$(date -u +%Y%m%dT%H%M%SZ)

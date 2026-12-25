@@ -13,8 +13,23 @@ const social = config.x ? `<a class="social" href="${config.x}" target="_blank" 
 /** A build for screenshots (test/states.mjs): the same screens, but the account worker is replaced with ready data. */
 const states = { name: "states", enforce: "pre" as const, resolveId: (id: string, from?: string) => (/^\.\.?\/client\.ts$/.test(id) && from?.startsWith(root + "src/") ? root + "test/states/client.ts" : null) };
 
+/**
+ * The window of Privy asks WalletConnect for a list of wallets, even with WalletConnect turned off. We use only wallets found in the browser,
+ * so nobody but Privy has to see the IP of the user: the list is empty and the request is gone. If a new version of the SDK moves this code, the build stops.
+ */
+let quiet = false;
+const noWalletConnect = {
+  name: "no-walletconnect-list",
+  transform(code: string, id: string) {
+    if (!id.includes("@privy-io/react-auth") || !code.includes("explorer-api.walletconnect.com")) return null;
+    const next = code.replace(/await fetch\(\w+\)(?=;return \w+\.ok\?Object\.values\(\(await \w+\.json\(\)\)\.listings\))/, () => ((quiet = true), `new Response('{"listings":{}}')`));
+    return { code: next, map: null };
+  },
+  buildEnd(e?: Error) { if (!e && process.env.VITE_LOGIN === "privy" && !quiet) throw new Error("the request of Privy to WalletConnect was not found: look at noWalletConnect in vite.config.ts"); },
+};
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), mode === "states" && states, { name: "social", transformIndexHtml: (h: string) => h.replace("<!--x-->", social) }],
+  plugins: [react(), mode === "production" && noWalletConnect, mode === "states" && states, { name: "social", transformIndexHtml: (h: string) => h.replace("<!--x-->", social) }],
   resolve: { dedupe, alias },
   define: { global: "globalThis" },
   build: {

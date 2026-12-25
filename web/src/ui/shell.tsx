@@ -97,14 +97,14 @@ export function Perch() {
       if (f || e.pointerType === "touch" || calm()) return;
       f = requestAnimationFrame(() => {
         f = 0;
-        for (const c of document.querySelectorAll(".perch svg,.moto svg,.split .cat")) {
+        for (const c of document.querySelectorAll(".perch svg,.moto svg")) {
           const r = c.getBoundingClientRect(), dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height * 0.73, d = Math.hypot(dx, dy) || 1, k = Math.min(1, d / 160);
           c.querySelectorAll<SVGGElement>(".pup").forEach((p) => (p.style.transform = `translate(${((dx / d) * 6 * k).toFixed(1)}px,${((dy / d) * 4 * k).toFixed(1)}px)`));
         }
       });
     };
     const blink = setInterval(() => {
-      const c = document.hidden || calm() ? null : document.body.classList.contains("gone") || document.body.classList.contains("start") ? document.querySelector(".moto svg,.split .cat") : document.querySelector(".perch");
+      const c = document.hidden || calm() ? null : document.body.classList.contains("gone") ? document.querySelector(".moto svg") : document.querySelector(".perch");
       c?.classList.add("blink");
       setTimeout(() => c?.classList.remove("blink"), 260);
     }, 5200);

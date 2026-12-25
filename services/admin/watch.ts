@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { writeAtomic } from "../src/config.ts";
 import { errorText, log } from "../src/log.ts";
 import type { PoolHealth } from "./pool-view.ts";
+import { gasState, type RelayerGas } from "./relayer-gas.ts";
 import type { Settings } from "./settings.ts";
 import type { Beat, Report } from "./status.ts";
 
@@ -31,11 +32,12 @@ export interface Facts {
   pool: PoolHealth | null;
   feedRoot: bigint | null;
   /** lamports */
-  balances: { relayer?: bigint; filler?: bigint };
+  balances: { relayer?: RelayerGas; filler?: bigint };
   priceError?: string;
 }
 const DEPOSIT_LEAVES = 3 << 22;
 const sol = (v: bigint) => (Number(v) / 1e9).toFixed(3);
+export const relayerLine = (s: Settings) => BigInt(Math.round(s.alerts.relayerSol * 1e9));
 /** What is wrong right now. A pure function: covered by a test. */
 export function problems(f: Facts): Omit<Problem, "since">[] {
   const out: Omit<Problem, "since">[] = [], add = (id: string, level: Problem["level"], text: string) => void out.push({ id, level, text });
@@ -55,7 +57,10 @@ export function problems(f: Facts): Omit<Problem, "since">[] {
     if (f.pool.leaves > DEPOSIT_LEAVES * 0.8) add("tree", "warning", `Tree is ${Math.round((f.pool.leaves / DEPOSIT_LEAVES) * 100)}% full`);
     if (f.feedRoot !== null && f.pool.rootSeq - f.feedRoot > 20n) add("feed", "warning", `Pool data is ${f.pool.rootSeq - f.feedRoot} operations behind`);
   }
-  if (f.balances.relayer !== undefined && f.balances.relayer < BigInt(Math.round(f.settings.alerts.relayerSol * 1e9))) add("relayer-sol", "critical", `Relayer wallet is low: ${sol(f.balances.relayer)} SOL`);
+  // The deposit of a running operation is the relayer's own money, it comes back in a minute.
+  const g = f.balances.relayer, gas = g && gasState(g, relayerLine(f.settings));
+  if (gas === "low") add("relayer-sol", "critical", `Relayer wallet is low: ${sol(g!.free)} SOL free, ${sol(g!.locked!)} SOL in deposits`);
+  if (gas === "unknown") add("relayer-deposits", "warning", `Relayer wallet: ${sol(g!.free)} SOL free, the nodes do not say how much is in deposits`);
   if (f.balances.filler !== undefined && f.balances.filler < BigInt(Math.round(f.settings.alerts.fillerSol * 1e9))) add("filler-sol", "warning", `Order filler wallet is low: ${sol(f.balances.filler)} SOL`);
   if (f.priceError) add("price", "warning", `Token price is not available: ${f.priceError}`);
   return out;

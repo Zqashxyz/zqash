@@ -42,7 +42,7 @@ async function start(o = {}) {
   c.on("console", (m) => m.type() !== "log" && problems.push(`${m.type()}: ${m.text()} ${m.location()?.url ?? ""}`));
   // ZQASH_TEST_NODE_DOWN=429 (or 403): the main node refuses everything, the whole path goes through the spare one.
   if (DOWN) await c.route(NET.rpc + "/**", (r) => r.fulfill({ status: DOWN, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, contentType: "application/json", body: JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: DOWN, message: "refused" } }) }));
-  await injectWallet(c, user);
+  await injectWallet(c, user, "Phantom");
   await page();
 }
 async function page() {
@@ -93,13 +93,9 @@ process.on('uncaughtException', async (e) => (await p?.screenshot({ path: `${sho
 await start();
 log(c.browser()?.version() ?? "", url, width);
 // 1. Sign-in and the key
-await see("Quantum Zcash for Solana");
+await see("Create your account");
 await snap("welcome");
-if (phone) { await p.getByRole("button", { name: "Menu" }).click(); await see("X (Twitter)"); await snap("menu"); await p.keyboard.press("Escape"); }
-await tap("connect");
-await see("Test Wallet");
-await snap("connect");
-await tap("wallet-Test Wallet");
+await tap("wallet-Phantom");
 await tap("create");
 await see("Lose this key, lose the account.");
 await snap("save-key");
@@ -200,7 +196,6 @@ await at.home();
 // Another device: a clean profile, only the file
 const other = await chromium.launch(CR ? { executablePath: chrome, args: browserArgs } : {}), op = await other.newPage();
 await op.goto(url);
-await op.locator('[data-test="have-key"]').click();
 await op.locator('[data-test="key-input"]').setInputFiles(keyFile);
 await ui(() => op).line("Sent back");
 const [here, there] = await Promise.all([p, op].map((x) => x.locator('[data-test="balance"]').innerText()));

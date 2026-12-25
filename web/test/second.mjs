@@ -15,7 +15,7 @@ c.on("response", async (r) => r.url().includes("/api/v1/") && !r.url().includes(
 await injectWallet(c, user);
 const p = await c.newPage(), tap = (id) => p.locator(`[data-test="${id}"]`).click();
 await p.goto(url);
-await tap("connect");
+await tap("more-wallets");
 await tap("wallet-Test Wallet");
 await tap("create");
 const [f] = await Promise.all([p.waitForEvent("download"), tap("save-key")]);

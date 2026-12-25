@@ -6,7 +6,6 @@ import { ui } from "./ui.mjs";
 const [chrome, url, keyFile, shot, text] = process.argv.slice(2);
 const b = await chromium.launch({ executablePath: chrome, args: ["--no-sandbox"] }), p = await b.newPage({ viewport: { width: 390, height: 844 } });
 await p.goto(url);
-await p.locator('[data-test="have-key"]').click();
 await p.locator('[data-test="key-input"]').setInputFiles(keyFile);
 const ok = await p.getByText(text).locator("visible=true").nth(0).waitFor({ timeout: 40_000 }).then(() => true, () => false);
 await p.screenshot({ path: shot, fullPage: true });

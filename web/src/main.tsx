@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 import { askToPersist } from "../../packages/account/src/browser.ts";
 import { AppError, client, finishNow, getView, subscribe } from "./client.ts";
 import type { Problem, View } from "./protocol.ts";
-import { config } from "./config.ts";
 import type { Go, Nav } from "./lib/nav.ts";
 import { isEmpty, isLoading, liveOps } from "./lib/stats.ts";
 import { onWallet, startWallets, walletState, type WalletState } from "./lib/wallet.ts";
@@ -13,11 +12,9 @@ import { Operation, Reveal } from "./ui/operation.tsx";
 import { History, Key, Wallets } from "./ui/pages.tsx";
 import { Panel, say, usePhone } from "./ui/parts.tsx";
 import { AccountCard, Header, Perch, Rail, Skeleton, Tabs } from "./ui/shell.tsx";
-import { Blocked, Boot, Connect, Ready, Restore, SaveKey, WalletList, Welcome } from "./ui/start.tsx";
+import { Blocked, Boot, Enter, Frame, More, Ready, SaveKey, WalletList } from "./ui/start.tsx";
 import "./app.css";
-
-// The condition is known at build time: without Privy its code does not get into the build.
-const PrivyLogin = import.meta.env.VITE_LOGIN === "privy" ? lazy(() => import("./lib/privy.tsx")) : null;
+import "./start.css";
 
 const Tiers = lazy(() => import("./token/plan.tsx").then((m) => ({ default: m.Tiers })));
 const Buy = lazy(() => import("./token/plan.tsx").then((m) => ({ default: m.Buy })));
@@ -27,7 +24,7 @@ const TITLES = { home: "Home", wallets: "Wallets", history: "History", key: "Acc
 
 function App() {
   const v = useSyncExternalStore(subscribe, getView), main = useSyncExternalStore(onWallet, walletState), phone = usePhone();
-  const [booted, setBooted] = useState(false), [failed, setFailed] = useState(false), [nav, setNav] = useState<Nav>(HOME), [signing, setSigning] = useState<string>(), [refused, setRefused] = useState<{ id: string; problem: Problem }>(), [privy, setPrivy] = useState(false), [covered, setCovered] = useState(false), [lit, setLit] = useState(false);
+  const [booted, setBooted] = useState(false), [failed, setFailed] = useState(false), [nav, setNav] = useState<Nav>(HOME), [signing, setSigning] = useState<string>(), [refused, setRefused] = useState<{ id: string; problem: Problem }>(), [covered, setCovered] = useState(false), [lit, setLit] = useState(false);
   const opened = useRef(false), was = useRef<boolean>(undefined), at = useRef(nav);
   at.current = nav;
 
@@ -40,7 +37,7 @@ function App() {
     document.getElementById("right")?.scrollTo(0, 0);
   }, []);
   useEffect(() => {
-    if (config.login === "wallet") startWallets();
+    startWallets();
     client.boot().then(({ hasKey }) => (hasKey && finishNow(), setBooted(true)), () => setFailed(true));
     history.replaceState(HOME, "");
     const pop = (e: PopStateEvent) => setNav((e.state as Nav) ?? HOME);
@@ -61,15 +58,15 @@ function App() {
       show({ ...HOME, start: "ready" }, true);
     }
     if (v) was.current = v.backedUp;
-    if (v?.backedUp && nav.start === "restore") show(HOME, true);
   }, [v?.backedUp]);
+  useEffect(() => { if (main.switched) say("You switched wallets. Connect the new one."); }, [main.switched]);
   // The terms depend on the main wallet.
   useEffect(() => {
     if (v) void client.terms(main.current?.address ?? null).catch(() => {});
   }, [!!v, main.current?.address]);
 
   const inside = !!v?.backedUp && nav.start !== "ready";
-  const connect = () => (config.login === "privy" ? setPrivy(true) : show(inside ? { ...at.current, panel: { at: "connect" } } : { ...HOME, start: "connect" }));
+  const connect = () => show({ ...at.current, panel: { at: "connect" } });
   async function sign(id: string) {
     const w = walletState().current;
     if (!w) return connect();
@@ -110,15 +107,16 @@ function App() {
     c.toggle("gone", !!ready || empty || lit);
     c.toggle("lit", lit);
     document.body.style.overflow = ready ? "hidden" : "";
+    document.querySelector<HTMLMetaElement>("meta[name=theme-color]")!.content = inside ? "#F6F2E8" : "#FBFAF7";
     document.title = !inside ? "Zqash. Quantum Zcash for Solana. Trade anywhere." : `${ready ? "Your wallet is ready" : TITLES[nav.page]} · Zqash`;
   });
   // A new card or a new step before the account: keyboard and screen readers start from its title.
   const spot = panel && (panel.at === "op" ? panel.id : panel.at === "confirm" ? panel.index : panel.at);
   useEffect(() => { if (spot !== undefined && !ready) document.getElementById("h-p")?.focus({ preventScroll: true }); }, [spot]);
-  useEffect(() => { if (!inside) document.querySelector<HTMLElement>("#left h1[tabindex]")?.focus({ preventScroll: true }); }, [inside, nav.start, v?.backedUp]);
+  useEffect(() => { if (!inside) document.querySelector<HTMLElement>("#start h1[tabindex]")?.focus({ preventScroll: true }); }, [inside, nav.start, v?.backedUp]);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !inside || signing) return;
+      if (e.key !== "Escape" || !inside || signing || walletState().step) return;
       if (ready) void client.seen(ready.id);
       if (at.current.panel) go.close();
     };
@@ -126,28 +124,28 @@ function App() {
     return () => removeEventListener("keydown", esc);
   });
 
-  function start() {
-    const back = () => history.back();
-    if (failed) return <Blocked />;
-    if (!booted) return <Boot />;
-    if (!v) return nav.start === "restore" ? <Restore back={back} /> : nav.start === "connect" ? <Connect state={main} back={back} /> : <Welcome connected={!!main.current} onConnect={connect} onRestore={() => show({ ...HOME, start: "restore" })} />;
-    if (!v.backedUp) return <SaveKey />;
-    return <Ready next={() => show({ ...HOME, ...(phone && { panel: { at: "add" } }) }, true)} />;
+  function start(): [id: string, screen: ReactNode] {
+    if (failed) return ["blocked", <Blocked />];
+    if (!booted) return ["boot", <Boot />];
+    if (!v) return nav.start === "more" ? ["more", <More state={main} back={() => history.back()} />] : ["enter", <Enter state={main} more={() => show({ ...HOME, start: "more" })} />];
+    if (!v.backedUp) return ["save", <SaveKey />];
+    return ["ready", <Ready next={() => show({ ...HOME, ...(phone && { panel: { at: "add" } }) }, true)} />];
+  }
+  if (!inside) {
+    const [id, screen] = start();
+    return <Frame id={id}>{screen}</Frame>;
   }
   return (
     <>
       <a className="skip" href="#left">Skip to content</a>
       <div className="app" inert={!!ready}>
         <Perch />
-        <Header v={inside ? v : null} main={main.current} phone={phone} go={go} inert={sheet} />
-        {inside
-          ? <Inside v={v} main={main} nav={nav} phone={phone} go={go} covered={covered} cover={() => (setCovered(!covered), say(covered ? "Amounts shown" : "Amounts hidden"))} light={setLit} panel={panel} show={show} onDeposit={(id) => { go.op(id); void sign(id); }}
+        <Header v={v} main={main.current} phone={phone} go={go} inert={sheet} />
+        <Inside v={v} main={main} nav={nav} phone={phone} go={go} covered={covered} cover={() => (setCovered(!covered), say(covered ? "Amounts shown" : "Amounts hidden"))} light={setLit} panel={panel} show={show} onDeposit={(id) => { go.op(id); void sign(id); }}
               operation={op && <Operation key={op.id} op={refused?.id === op.id && !op.problem ? { ...op, problem: refused.problem } : op} v={v} main={main.current} signing={signing === op.id} sign={sign} go={go} />} />
-          : <main id="left" tabIndex={-1}>{start()}</main>}
       </div>
-      {inside && phone && <Tabs page={nav.page} go={go} inert={!!ready || sheet} />}
+      {phone && <Tabs page={nav.page} go={go} inert={!!ready || sheet} />}
       <Over>{ready && <Reveal key={ready.id} op={ready} w={v!.wallets.find((x) => x.index === ready.walletIndex)} home={() => (void client.seen(ready.id), go.close())} open={() => (void client.seen(ready.id), show({ page: "wallets", sel: ready.walletIndex!, det: true }))} />}</Over>
-      {PrivyLogin && <Suspense><PrivyLogin open={privy} onClosed={() => setPrivy(false)} /></Suspense>}
     </>
   );
 }

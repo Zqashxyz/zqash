@@ -1,102 +1,202 @@
-// Before the account: sign-in and the account key.
-import { useState, type ReactNode } from "react";
-import { client } from "../client.ts";
+// Before the account: sign-in and the account key. One frame, only its middle changes.
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AppError, client } from "../client.ts";
 import { config } from "../config.ts";
+import { short } from "../lib/money.ts";
 import { errorText } from "../lib/problems.ts";
-import { connect, type WalletState } from "../lib/wallet.ts";
+import { choices, moreWallets, type Choice, type MainWallet, type WalletState } from "../lib/wallet.ts";
+import { watchPointer } from "./eyes.ts";
+import type { IconName } from "./icons.ts";
 import { saveFile } from "./pages.tsx";
-import { Action, Cat, Hidden, Icon, Logo, Out } from "./parts.tsx";
+import { Action, Cat, Icon, Logo, Out, Spinner, XMark } from "./parts.tsx";
 
-const Split = ({ id, art, children }: { id: string; art?: "key" | "wallet"; children: ReactNode }) => (
-  <section className={`card split ${art ? "k" : ""}`}><div className="tx" key={id}>{children}</div><div className="yl" aria-hidden="true">{art && <span className="art" key={art}><img src={`/art/${art}.svg`} alt="" /></span>}<Cat /></div></section>
-);
-const BackLink = ({ run }: { run(): void }) => <button type="button" className="link q backl" onClick={run}><Icon n="chevron-left" c="xs" />Back</button>;
-const TITLE = { fontSize: 42, lineHeight: "45px" };
-
-export const Boot = () => <Split id="boot"><p className="form lead" role="status" style={{ font: "450 30px/36px var(--head)" }}>Opening Zqash…</p></Split>;
-export const Blocked = () => <Split id="blocked"><div className="form"><h1 tabIndex={-1}>Your browser blocked storage</h1><p className="txt">Zqash keeps your account on this device. Turn off private browsing or open the page in another browser.</p></div></Split>;
-export const Welcome = ({ onConnect, onRestore, connected }: { onConnect(): void; onRestore(): void; connected: boolean }) => (
-  <>
-    <Split id="welcome"><div className="en"><h1 className="xl">Zqash. Quantum Zcash for Solana. Trade anywhere.</h1>
-      <p className="lg">Your money sits in a private account. Need to trade? Get a fresh wallet and use it in any terminal. Done? Send it back.</p>
-      <div className="bt">
-        {connected ? <Action kind="y" run={() => client.create()} data-test="create">Create my account</Action> : <Action kind="y" run={onConnect} data-test="connect">Connect wallet</Action>}
-        <Action kind="s" run={onRestore} data-test="have-key">I have an account key</Action>
-      </div>
-    </div></Split>
-    <ul className="pil">{[["Hide like Zcash.", "A shielded balance in SOL or ZEC, any amount."], ["Survive quantum.", "Hash-based proofs, checked by Solana itself."], ["Trade anywhere.", "A fresh Solana wallet whenever you need one."]].map(([b, t], i) => <li key={b} className="card en" style={{ "--n": i + 1 } as React.CSSProperties}><b>{b}</b><span>{t}</span></li>)}</ul>
-    <p className="ft">Zqash is an independent project, not affiliated with Zcash.</p>
-  </>
-);
-
-const mobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent);
-/** Wallets found in the browser and the ones that can be installed. Used before the account and in the right column. */
-export function WalletList({ state, done }: { state: WalletState; done(): void }) {
-  const missing = config.wallets.filter((k) => k.standard && !state.found.some((f) => f.name.startsWith(k.standard!)));
-  return (
-    <div className="wls">
-      {state.found.map((w) => <Action key={w.name} kind="s" run={async () => { if (await connect(w)) done(); }} data-test={`wallet-${w.name}`}><Logo src={config.wallets.find((k) => k.standard && w.name.startsWith(k.standard))?.icon ?? w.icon} s={28} />{w.name}</Action>)}
-      {missing.map((w) => <Out key={w.name} className="btn s" href={mobile && w.browse ? w.browse(location.origin + "/") : w.install!}><Logo src={w.icon} s={28} />{w.name}<small>{mobile && w.browse ? "Open in app" : "Install"}</small></Out>)}
-    </div>
-  );
-}
-export const Connect = ({ state, back }: { state: WalletState; back(): void }) => (
-  <Split id="connect" art="wallet"><div className="form"><BackLink run={back} /><h1 tabIndex={-1}>Connect your wallet</h1><p className="txt">Use the Solana wallet you add funds from.</p><WalletList state={state} done={back} /></div></Split>
-);
-
-/** A file or a pasted string. The file goes to the worker as a whole, the page does not read it. */
-function KeySource({ run, label }: { run(source: File | string, password?: string): Promise<unknown>; label: string }) {
-  const [file, setFile] = useState<File | null>(null), [paste, setPaste] = useState(false), [text, setText] = useState(""), [password, setPassword] = useState(""), [ask, setAsk] = useState(false), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  async function go(source: File | string, pass = password) {
+const Say = ({ children, id }: { children: string; id?: string }) => (children ? <p className="sg-err" role="alert" id={id}>{children}</p> : null);
+const Text = ({ children, run, ...rest }: { children: ReactNode; run(): void; "aria-busy"?: boolean | undefined; "data-test"?: string }) => <button type="button" className="sg-a" onClick={run} {...rest}>{children}</button>;
+/** A button waits for its promise by itself. Only the last attempt may say something: an older one was replaced by it. */
+function useRun() {
+  const [busy, setBusy] = useState(false), [error, setError] = useState(""), last = useRef(0);
+  async function run(f: () => unknown) {
+    const mine = ++last.current;
     setBusy(true);
     setError("");
     try {
-      await run(source, pass || undefined);
+      await f();
     } catch (e) {
-      const t = errorText(e);
-      if (/password/i.test(t)) setAsk(true);
-      setError(t);
+      if (mine === last.current) setError(errorText(e));
     }
-    setBusy(false);
+    if (mine === last.current) setBusy(false);
   }
+  return { busy, error, run };
+}
+
+/** The frame stays in place, so the logo and the cat do not jump. `id` is the screen: a new one slides in. */
+export function Frame({ id, children }: { id: string; children: ReactNode }) {
+  const cat = useRef<SVGSVGElement>(null);
+  useEffect(() => watchPointer(cat.current!), []);
   return (
-    <form className="keyf" onSubmit={(e) => { e.preventDefault(); const s = file ?? text; if (s) void go(s); }}>
-      <label className="btn s cut" style={{ cursor: "pointer" }} aria-busy={busy}><Icon n="file-key-2" c="s" /><span>{file ? file.name : label}</span>
-        <input type="file" className="sr" accept=".json,application/json,text/plain" disabled={busy} data-test="key-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setFile(f); void go(f); } }} />
-      </label>
-      {paste ? <label className="field">Account key<input value={text} onChange={(e) => { setText(e.target.value); setFile(null); }} autoComplete="off" spellCheck={false} placeholder="zq1…" data-test="key-text" /></label>
-        : <button type="button" className="link" onClick={() => setPaste(true)}>Paste the key instead</button>}
-      {ask && <label className="field">Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" /></label>}
-      {error && <p className="error" role="alert">{error}</p>}
-      {(ask || (paste && text)) && <button className="btn k" disabled={busy} data-test="key-submit">Continue</button>}
-    </form>
+    <div className="sg">
+      <main className="sg-l" id="start"><div className="sg-c">
+        <div className="sg-top">
+          <a className="sg-logo" href={config.site.home} aria-label="Zqash, back to the site"><img src="/logo-black.svg" width="95" height="28" alt="" /></a>
+          <Out className="sg-x" href={config.x} aria-label="Zqash on X"><XMark /></Out>
+        </div>
+        <div className="sg-body" key={id}>{children}</div>
+        <footer className="sg-ft">
+          <p>Zqash is an independent project, not affiliated with Zcash.</p>
+          <ul><li><a className="sg-a" href={config.site.how}>How it works</a></li><li><Out className="sg-a" href={config.site.code}>GitHub</Out></li><li><a className="sg-a" href={config.site.faq}>FAQ</a></li></ul>
+        </footer>
+      </div></main>
+      <aside className="sg-r"><div className="sg-p"><p className="sg-q"><span>Hide like Zcash.</span><span>Survive quantum.</span></p><Cat c="sg-cat" box={cat} /></div></aside>
+    </div>
   );
 }
-export const Restore = ({ back }: { back(): void }) => (
-  <Split id="restore" art="key"><div className="form"><BackLink run={back} /><h1 tabIndex={-1}>Open your account</h1><p className="txt">Your balance and every wallet come back with one key. The file is read on this device and never uploaded.</p><div className="ks"><KeySource label="Choose key file" run={(s, p) => client.restore(s, p)} /></div></div></Split>
+export const Boot = () => <h1 role="status">Opening Zqash…</h1>;
+export const Blocked = () => <><h1 tabIndex={-1}>Your browser blocked storage</h1><p className="sg-sub">Zqash keeps your account on this device. Turn off private browsing or open the page in another browser.</p></>;
+
+// ---------- sign-in ----------
+const STEP = { connect: "Open your wallet and approve the connection.", sign: "Sign the message in your wallet. It moves no money.", check: "Signing you in…", list: "" };
+/** One wallet: a button when it is in this browser, otherwise a link to get it. The others keep working while one waits: its window may be closed already. */
+function WalletButton({ w, state, run, name = w.name }: { w: Choice; state: WalletState; run(f: () => Promise<boolean>): void; name?: string }) {
+  if (!w.connect) return <Out className={`sg-b has ${w.hint === "Open in app" ? "far" : ""}`} href={w.href!} data-test={`wallet-${w.name}`}><Logo src={w.icon} s={18} />{name}<small>{w.hint}</small></Out>;
+  const step = state.step?.name === w.name ? state.step.at : null;
+  return <button type="button" className="sg-b" aria-busy={step ? true : undefined} onClick={() => { if (!step) run(w.connect!); }} data-test={`wallet-${w.name}`}>{step ? <><Spinner />{step === "check" ? STEP.check : "Waiting for your wallet"}</> : <><Logo src={w.icon} s={18} />{name}</>}</button>;
+}
+/** What the wallet asks for, or that it was switched. Stands where the error stands. */
+const Hint = ({ state }: { state: WalletState }) => {
+  const t = state.step?.at === "sign" ? STEP.sign : state.switched && !state.step ? "You switched wallets. Connect the new one." : "";
+  return t ? <p className="sg-hint sg-say" role="status">{t}</p> : null;
+};
+export function Enter({ state, more }: { state: WalletState; more(): void }) {
+  const main = state.current, a = useRun(), listing = state.step?.at === "list";
+  // The pressed button is gone after a sign-in: the keyboard goes on from the title.
+  const connect = (f: () => Promise<boolean>) => void a.run(async () => { if (await f()) document.querySelector<HTMLElement>("#start h1")?.focus({ preventScroll: true }); });
+  return (
+    <>
+      <h1 tabIndex={-1}>Create your account</h1><p className="sg-sub">{main ? "Your wallet is connected" : "Connect your Solana wallet to get started"}</p>
+      {main ? <Connected main={main} />
+        : <><div className="sg-ws">{choices(state, ["Phantom", "Solflare", "Backpack"]).map((w) => <WalletButton key={w.name} w={w} state={state} run={connect} name={`Continue with ${w.name}`} />)}</div>
+          {a.error ? <Say>{a.error}</Say> : <Hint state={state} />}
+          <p className="sg-more"><Text aria-busy={listing || undefined} run={() => { if (!listing) connect(async () => { const r = await moreWallets(); if (r === "down") more(); return r === "connected"; }); }} data-test="more-wallets">More wallets</Text></p></>}
+      <p className="sg-or">or</p>
+      <KeyField kind={main ? "" : "y"} go="Open my account" pick="Use key file" run={(s, p) => client.restore(s, p)} />
+      <p className="sg-new">New to Zqash? <a className="sg-a k" href={config.site.how}>How it works</a></p>
+    </>
+  );
+}
+function Connected({ main }: { main: MainWallet }) {
+  const a = useRun();
+  return (
+    <>
+      <div className="sg-ws"><div className="sg-b sg-me"><Logo src={main.icon} s={18} /><b>{short(main.address)}</b><Text run={() => void main.disconnect()} data-test="disconnect">Disconnect</Text></div>
+        <button type="button" className="sg-b y" aria-busy={a.busy || undefined} onClick={() => { if (!a.busy) void a.run(() => client.create()); }} data-test="create">{a.busy && <Spinner />}Create my account</button></div>
+      <Say>{a.error}</Say>
+    </>
+  );
+}
+/** Without Privy, or when it does not answer: every wallet found in the browser and the ones that can be installed. */
+export function More({ state, back }: { state: WalletState; back(): void }) {
+  const a = useRun();
+  return (
+    <>
+      <button type="button" className="sg-a sg-back" onClick={back}><Icon n="chevron-left" />Back</button><h1 tabIndex={-1}>Connect your wallet</h1><p className="sg-sub">Use the Solana wallet you add funds from.</p>
+      <div className="sg-ws l">{choices(state).map((w) => <WalletButton key={w.name} w={w} state={state} run={(f) => void a.run(async () => { if (await f()) back(); })} />)}</div>
+      {a.error ? <Say>{a.error}</Say> : <Hint state={state} />}
+    </>
+  );
+}
+/** The same choice inside the account, in its right column. */
+export function WalletList({ state, done }: { state: WalletState; done(): void }) {
+  const [own, setOwn] = useState(import.meta.env.VITE_LOGIN !== "privy");
+  return (
+    <div className="wls">
+      {choices(state, own ? undefined : ["Phantom", "Solflare", "Backpack"]).map((w) => w.connect
+        ? <Action key={w.name} kind="s" run={async () => { if (await w.connect!()) done(); }} data-test={`wallet-${w.name}`}><Logo src={w.icon} s={28} />{own ? w.name : `Continue with ${w.name}`}</Action>
+        : <Out key={w.name} className="btn s" href={w.href!}><Logo src={w.icon} s={28} />{w.name}<small>{w.hint}</small></Out>)}
+      {!own && <Action kind="w" run={async () => { const r = await moreWallets(); if (r === "connected") done(); if (r === "down") setOwn(true); }} data-test="more-wallets">More wallets</Action>}
+      {state.switched && !state.step && <p className="hint" role="status">You switched wallets. Connect the new one.</p>}
+      {state.step && STEP[state.step.at] && <p className="hint" role="status">{STEP[state.step.at]}</p>}
+    </div>
+  );
+}
+
+// ---------- the account key ----------
+const Pick = ({ children, className, icon, onFile }: { children: string; className: string; icon?: IconName; onFile(f: File): void }) => (
+  <label className={className}>{icon && <Icon n={icon} />}{children}<input type="file" className="sr" accept=".json,application/json,text/plain" data-test="key-input" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onFile(f); }} /></label>
 );
+/** A pasted string or a file, then a password if the file asks for it. The file goes to the worker as a whole, the page does not read it. `folded`: the file first, the string on request. */
+function KeyField({ run, kind, go, pick, folded = false }: { run(source: File | string, password?: string): Promise<unknown>; kind: "y" | ""; go: string; pick: string; folded?: boolean }) {
+  const [file, setFile] = useState<File | null>(null), [text, setText] = useState(""), [password, setPassword] = useState(""), [ask, setAsk] = useState(false), [wrong, setWrong] = useState(false), [error, setError] = useState(""), [busy, setBusy] = useState(false), [paste, setPaste] = useState(!folded);
+  const box = useRef<HTMLDivElement>(null), next = useRef(""), last = useRef(0);
+  const focus = (id: string) => box.current?.querySelector<HTMLElement>("#" + id)?.focus({ preventScroll: true });
+  // The place for the keyboard after a change: the field that waits for an answer.
+  useEffect(() => { if (next.current) focus(next.current); next.current = ""; });
+  /** A new source: whatever was said about the previous one, or is still on its way, no longer matters. */
+  const clean = () => { last.current++; setBusy(false); setError(""); setPassword(""); setAsk(false); setWrong(false); };
+  async function open(source: File | string, pass?: string) {
+    const mine = ++last.current;
+    setBusy(true);
+    setError("");
+    try {
+      await run(source, pass);
+    } catch (e) {
+      if (mine !== last.current) return;
+      const p = e instanceof AppError ? e.problem : "failed";
+      if (p === "password-needed") setAsk(true);
+      else setError(errorText(e));
+      if (p === "wrong-password") setWrong(true);
+      next.current = p === "password-needed" || p === "wrong-password" ? "pw" : typeof source === "string" ? "key" : "";
+    }
+    if (mine === last.current) setBusy(false);
+  }
+  const choose = (f: File) => { clean(); setText(""); setFile(f); void open(f); };
+  const drop = (typed = !folded) => { clean(); setFile(null); setPaste(typed); next.current = "key"; };
+  function submit() {
+    if (busy) return;
+    if (ask && !password) return focus("pw");
+    const s = file ?? text.trim();
+    if (s) void open(s, password || undefined);
+    else focus("key");
+  }
+  const row = file && <div className="sg-i sg-file"><Icon n="file-key-2" /><span>{file.name}</span><button type="button" onClick={() => drop()} aria-label="Remove the file"><Icon n="x" /></button></div>, foreign = folded && file && error && !ask;
+  if (foreign || !(paste || file)) return (
+    <div ref={box}>
+      {foreign && <>{row}<Say>{error}</Say></>}
+      <Pick className={`sg-b ${kind}`} icon="file-key-2" onFile={choose}>{pick}</Pick>
+      <p className="sg-two"><Text run={() => drop(true)} data-test="key-paste">Paste the key instead</Text></p>
+    </div>
+  );
+  const about = error ? { "aria-invalid": true, "aria-describedby": "key-err" } : {};
+  return (
+    <div ref={box}><form className="sg-f" noValidate onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      <div className="sg-lb">{file ? <span>Account key</span> : <label htmlFor="key">Account key</label>}<Pick className="sg-a" onFile={choose}>{pick}</Pick></div>
+      {row || <input className="sg-i" id="key" name="account-key" autoComplete="off" autoCapitalize="off" spellCheck={false} placeholder="zq1…" value={text} onChange={(e) => { clean(); setText(e.target.value); }} data-test="key-text" {...(!ask && about)} />}
+      {ask && <>{!wrong && <p className="sg-hint" role="status">This file has a password. Enter it below.</p>}
+        <div className="sg-pw"><div className="sg-lb"><label htmlFor="pw">Password</label></div><input className="sg-i" id="pw" type="password" autoComplete="off" value={password} onChange={(e) => { setError(""); setPassword(e.target.value); }} data-test="key-password" {...about} /></div></>}
+      <Say id="key-err">{error}</Say>
+      <button className={`sg-b ${kind}`} aria-busy={busy || undefined} data-test="key-submit">{busy && <Spinner />}{go}</button>
+    </form></div>
+  );
+}
 export function SaveKey() {
-  const [saved, setSaved] = useState(false), [ask, setAsk] = useState(false), [password, setPassword] = useState("");
-  const save = async () => { await saveFile(password || undefined); setSaved(true); setAsk(false); };
+  const [saved, setSaved] = useState(false), [ask, setAsk] = useState(false), [password, setPassword] = useState(""), [shown, setShown] = useState(""), a = useRun();
+  const done = () => { setSaved(true); setAsk(false); };
+  const save = () => { if (!a.busy) void a.run(async () => { await saveFile(password || undefined); done(); }); };
+  // The browser may keep the clipboard closed: then the key is shown to copy by hand.
+  const copy = () => void a.run(async () => { const key = await client.keyText(); await navigator.clipboard.writeText(key).catch(() => setShown(key)); done(); });
   return (
-    <Split id="savekey" art="key"><div className="form"><h1 tabIndex={-1}>Save your account key</h1><p className="lead">Lose this key, lose the account.</p>
-      <p className="txt">This file opens your account and every wallet it gives you, on any device. Nobody can reset it.</p>
-      <ol className="ks">
-        <li className={saved ? "ok" : ""}><h2><i>{saved ? <Icon n="check" c="xs" /> : 1}</i>Save the file</h2>
-          {ask ? <form className="keyf" onSubmit={(e) => { e.preventDefault(); void save(); }}><input type="text" hidden readOnly autoComplete="username" value="Zqash account key" /><label className="field">Password for this file<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" /></label><p className="hint">You'll need both the file and the password.</p></form>
-            : !saved && <button type="button" className="link" onClick={() => setAsk(true)}>Add a password</button>}
-          <Action kind={saved ? "s" : "y"} run={save} data-test="save-key">{saved ? "Save again" : "Save key file"}</Action>
-          {!saved && <CopyKey done={() => setSaved(true)} />}
+    <>
+      <h1 tabIndex={-1}>Save your account key</h1><p className="sg-lead">Lose this key, lose the account.</p><p className="sg-sub">This file opens your account and every wallet it gives you, on any device. Nobody can reset it.</p>
+      <ol className="sg-st">
+        <li className={saved ? "ok" : ""}><h2><i>{saved ? <Icon n="check" /> : 1}</i>Save the file</h2>
+          {ask && !saved && <form className="sg-f sg-npw" onSubmit={(e) => { e.preventDefault(); save(); }}><input type="text" hidden readOnly autoComplete="username" value="Zqash account key" /><div className="sg-lb"><label htmlFor="npw">Password for this file</label></div><input className="sg-i" id="npw" type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} data-test="new-password" /><p className="sg-hint">You'll need both the file and the password.</p></form>}
+          <button type="button" className={`sg-b ${saved ? "" : "y"}`} aria-busy={a.busy || undefined} onClick={save} data-test="save-key">{saved ? "Save again" : "Save key file"}</button>
+          <Say>{a.error}</Say>
+          {!saved && <p className="sg-two">{ask ? <span /> : <Text run={() => setAsk(true)} data-test="add-password">Add a password</Text>}<Text run={copy} data-test="copy-account-key">Copy the key instead</Text></p>}
+          {shown && <input className="sg-i sg-shown" readOnly value={shown} aria-label="Account key" onFocus={(e) => e.target.select()} />}
         </li>
-        <li className={saved ? "" : "offs"} inert={!saved}><h2><i>2</i>Check your copy</h2><p className="hint" style={{ fontSize: 13, lineHeight: "18px" }}>Pick the file you just saved. Then you can add funds.</p><KeySource label="Choose the saved file" run={(s, p) => client.confirmBackup(s, p)} /></li>
+        <li className={saved ? "" : "sg-off"} inert={!saved}><h2><i>2</i>Check your copy</h2><p className="sg-hint">Pick the file you just saved. Then you can add funds.</p><KeyField folded kind={saved ? "y" : ""} go="Continue" pick="Choose the saved file" run={(s, p) => client.confirmBackup(s, p)} /></li>
       </ol>
-    </div></Split>
+    </>
   );
 }
-function CopyKey({ done }: { done(): void }) {
-  const [error, setError] = useState("");
-  return <><button type="button" className="link" onClick={async () => { try { await navigator.clipboard.writeText(await client.keyText()); done(); } catch (e) { setError(errorText(e)); } }}>Copy the key instead</button>{error && <p className="error" role="alert">{error}</p>}</>;
-}
-export const Ready = ({ next }: { next(): void }) => (
-  <Split id="ready"><div className="form"><h1 tabIndex={-1} style={TITLE}>Your private account is ready</h1><p className="txt" style={{ fontSize: 16 }}>Add SOL or ZEC. Your balance stays hidden.</p><p><Hidden /></p><Action kind="y" run={next} data-test="ready-next" style={{ width: "auto", justifySelf: "start", padding: "0 28px", marginTop: 6 }}>Add funds</Action></div></Split>
-);
+export const Ready = ({ next }: { next(): void }) => <><h1 tabIndex={-1}>Your private account is ready</h1><p className="sg-sub">Add SOL or ZEC. Your balance stays hidden.</p><span className="sg-tag"><Icon n="eye-off" />Hidden</span><button type="button" className="sg-b y" onClick={next} data-test="ready-next">Add funds</button></>;

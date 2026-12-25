@@ -37,7 +37,7 @@ const nf1s = () => [...new Set(net.log.filter((x) => x.path === "/v1/status" && 
 const wallets = [];
 
 await open();
-await tap("connect");
+await tap("more-wallets");
 await tap("wallet-Test Wallet");
 await tap("create");
 const [dl] = await Promise.all([p.waitForEvent("download"), tap("save-key")]);

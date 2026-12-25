@@ -10,7 +10,8 @@ export interface Nav {
   det?: boolean;
   /** the sign out question is open */
   sure?: boolean;
-  start?: "connect" | "restore" | "ready";
+  /** before the account. more: our own list of wallets, Privy does not answer; ready: the account was just made */
+  start?: "more" | "ready";
 }
 /** What screens can do with it. */
 export interface Go {

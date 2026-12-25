@@ -35,7 +35,7 @@ const page = async () => { const old = p; p = await c.newPage(); p.on("pageerror
 const tap = (id) => p.locator(`[data-test="${id}"]`).click(), see = (t, timeout = 60_000) => p.getByText(t).locator("visible=true").nth(0).waitFor({ timeout }), button = (name) => p.getByRole("button", { name, exact: true }).click();
 const at = ui(() => p);
 await page();
-await tap("connect");
+await tap("more-wallets");
 await tap("wallet-Test Wallet");
 await tap("create");
 const [dl] = await Promise.all([p.waitForEvent("download"), tap("save-key")]);

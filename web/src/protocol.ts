@@ -60,7 +60,7 @@ export type Problem =
   | "backup-first" | "insufficient" | "too-small" | "not-cancellable" | "no-wallet" | "wrong-key" | "nothing-to-return" | "busy" | "bad-address"
   | "not-a-key" | "damaged" | "newer-version" | "password-needed" | "wrong-password"
   | "declined" | "low-sol" | "low-token" | "paused" | "limit" | "network" | "retrying" | "failed" | "has-account"
-  | "wallet-limit" | "no-ticket" | "tickets-elsewhere" | "price-moved" | "terms-changed" | "new-proof";
+  | "wallet-limit" | "no-ticket" | "tickets-elsewhere" | "price-moved" | "terms-changed" | "new-proof" | "no-answer";
 
 /** The history of a fresh wallet as seen by anyone who opens Solscan. */
 export interface Trace {

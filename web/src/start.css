@@ -1,0 +1,136 @@
+/* Before the account: the sign-in page, everything lives under .sg. Fonts, colours and the basics are in app.css. */
+/* --u is one pixel of the reference block. In its preview (window 1262) the block is drawn at .9125, from 1440 it has its own full size: column 320, button 36, text 14. */
+.sg{
+  --u:.9125px;--ctl:calc(36*var(--u));--ring:rgb(27 26 26/.125);--in:calc(24*var(--u));
+  --sh:0 0 0 1px var(--ring),0 1px 3px rgb(27 26 26/.1),0 1px 2px -1px rgb(27 26 26/.1);
+  display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);min-height:100vh;min-height:100svh;background:var(--beige);font-size:calc(14*var(--u));line-height:calc(20*var(--u));word-spacing:.04em
+}
+@media (min-width:1440px){.sg{--u:1px}}
+.sg :where(a,button,input):focus-visible,.sg label:has(input:focus-visible){outline:2px solid var(--k);outline-offset:2px}
+
+/* left: the column. The top edge depends on the window only, so the logo stays in place when the state changes */
+.sg-l{display:flex;justify-content:center;min-width:0}
+.sg-c{display:flex;flex-direction:column;width:calc(320*var(--u));padding:max(36px,calc((100vh - 617*var(--u))*.4)) 0 var(--in)}
+.sg-top{display:flex;align-items:center;justify-content:space-between;height:calc(24*var(--u));margin-bottom:calc(33.5*var(--u))}
+.sg-logo{border-radius:7px}.sg-logo img{width:auto;height:calc(28*var(--u))}
+.sg-x{display:grid;place-items:center;width:calc(30*var(--u));height:calc(30*var(--u));border-radius:calc(8*var(--u));background:#fff;box-shadow:var(--sh);transition:transform 160ms var(--out),background-color 150ms ease}.sg-x .i{width:calc(14*var(--u));height:calc(14*var(--u))}
+.sg h1{font:600 calc(20*var(--u))/calc(28*var(--u)) var(--head);letter-spacing:-.012em;text-wrap:balance}
+.sg-sub{margin-top:calc(8*var(--u));color:var(--mut);text-wrap:pretty}
+.sg-lead{margin-top:calc(8*var(--u));font-weight:550}
+.sg-body{animation:sg-in 200ms var(--out)}@keyframes sg-in{from{opacity:0;transform:translateY(6px)}}
+.sg-body.still{animation:none}
+
+/* controls. The border is a ring outside the box, as in the reference */
+.sg-b{display:flex;align-items:center;justify-content:center;gap:calc(8*var(--u));width:100%;height:var(--ctl);padding:0 calc(12*var(--u));border-radius:calc(8*var(--u));background:#fff;box-shadow:var(--sh);font-weight:500;white-space:nowrap;cursor:pointer;transition:transform 160ms var(--out),background-color 150ms ease,opacity 150ms ease}
+.sg-b.y{background:var(--y);box-shadow:0 0 0 1px var(--a),inset 0 0 0 1px rgb(255 255 255/.32),0 4px 6px -1px rgb(27 26 26/.1),0 2px 4px -2px rgb(27 26 26/.1)}
+.sg-b img{width:calc(18*var(--u));height:calc(18*var(--u));border-radius:28%;outline:1px solid rgb(27 26 26/.1);outline-offset:-1px}
+.sg-b .spin{width:calc(16*var(--u));height:calc(16*var(--u))}.sg-b .i{width:calc(16*var(--u));height:calc(16*var(--u))}
+.sg-b[aria-busy=true]{cursor:progress}
+.sg-b:active:not([aria-busy=true]),.sg-x:active{transform:scale(.98)}
+.sg-b small{color:var(--mut);font-size:max(12px,calc(13*var(--u)));font-weight:400}
+.sg-b.has{position:relative}.sg-b.has small{position:absolute;right:calc(12*var(--u))}
+.sg-ws{display:grid;gap:calc(12*var(--u));margin-top:calc(38.5*var(--u))}
+.sg-ws.l{margin-top:calc(28*var(--u))}.sg-ws.l .sg-b{justify-content:flex-start;gap:calc(10*var(--u))}.sg-ws.l small{margin-left:auto}
+.sg-a{border-radius:4px;color:var(--mut);cursor:pointer;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;transition:color 150ms ease,text-decoration-color 150ms ease}
+.sg-a.k{color:var(--k);font-weight:500;text-decoration-color:rgb(27 26 26/.3)}
+.sg-more{display:flex;justify-content:center;margin-top:calc(12*var(--u))}
+.sg-back{display:inline-flex;align-items:center;gap:4px;margin:0 0 calc(10*var(--u)) -3px}.sg-back .i{width:14px;height:14px}
+.sg-err{margin-top:calc(12*var(--u));color:var(--err);font-size:max(12.5px,calc(13*var(--u)));line-height:1.4;font-weight:500;text-wrap:pretty;animation:sg-in 200ms var(--out)}
+
+.sg-or{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:calc(12*var(--u));margin:calc(28*var(--u)) 0;color:var(--mut)}.sg-or::before,.sg-or::after{content:"";height:1px;background:rgb(27 26 26/.09)}
+.sg-more+.sg-or{margin-top:calc(20*var(--u))}
+
+.sg-f{display:grid}
+.sg-lb{display:flex;justify-content:space-between;gap:12px;margin-bottom:calc(8*var(--u))}.sg-lb>:first-child{font-weight:500}
+.sg-i{display:block;width:100%;height:var(--ctl);padding:0 calc(13*var(--u));border:0;border-radius:calc(8*var(--u));background:#fff;box-shadow:var(--sh),0 1px 1px rgb(27 26 26/.07);transition:box-shadow 120ms ease}
+.sg-i::placeholder{color:rgb(27 26 26/.52);opacity:1}
+.sg .sg-i:focus,.sg .sg-i:focus-visible{outline:0;box-shadow:0 0 0 1.5px var(--k)}
+.sg-i[aria-invalid=true]{box-shadow:0 0 0 1.5px var(--err)}
+.sg-file{display:flex;align-items:center;gap:calc(8*var(--u));padding-right:4px}.sg-file .i{width:calc(16*var(--u));height:calc(16*var(--u))}.sg-file span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sg-file button{display:grid;place-items:center;width:28px;height:28px;border-radius:6px;color:var(--mut);transition:background-color 150ms ease,color 150ms ease}
+.sg-f>.sg-err{margin-top:calc(8*var(--u))}
+.sg-hint{color:var(--mut);font-size:max(12.5px,calc(13*var(--u)));line-height:1.45;text-wrap:pretty}
+.sg-f>.sg-hint{margin-top:calc(8*var(--u))}
+.sg-pw{margin-top:calc(14*var(--u))}
+.sg-f>.sg-b{margin-top:calc(20*var(--u))}
+.sg-new{margin-top:calc(40*var(--u));color:var(--mut)}
+
+/* connected wallet: the same box as a button, not a button */
+.sg-me{cursor:default;justify-content:flex-start}.sg-me b{font-weight:500;font-variant-numeric:tabular-nums}.sg-me .sg-a{margin-left:auto;font-weight:400}
+
+/* save the key: two steps */
+.sg-st{display:grid;margin-top:calc(28*var(--u))}
+.sg-st>li{transition:opacity 200ms ease}.sg-st>li.sg-off{opacity:.45}
+.sg-st>li+li{margin-top:calc(24*var(--u));padding-top:calc(24*var(--u));border-top:1px solid rgb(27 26 26/.09)}
+.sg-st h2{display:flex;align-items:center;gap:calc(9*var(--u));margin-bottom:calc(12*var(--u));font:500 1em/calc(20*var(--u)) var(--font)}
+.sg-st i{display:grid;place-items:center;width:calc(20*var(--u));height:calc(20*var(--u));border-radius:50%;background:var(--tan);font:550 calc(12*var(--u))/1 var(--font)}.sg-st i .i{width:calc(12*var(--u));height:calc(12*var(--u));stroke-width:2.6}.sg-st .ok i{background:var(--y)}
+.sg-st h2+.sg-hint{margin:calc(-4*var(--u)) 0 calc(12*var(--u))}
+.sg-two{display:flex;justify-content:space-between;gap:12px;margin-top:calc(12*var(--u))}
+.sg-st .sg-f>.sg-b,.sg-err+label.sg-b{margin-top:calc(12*var(--u))}
+.sg-npw{margin-bottom:calc(14*var(--u))}
+.sg-tag{display:inline-flex;align-items:center;gap:5px;height:24px;margin-top:calc(20*var(--u));padding:0 9px 0 7px;border-radius:12px;background:var(--k);color:#fff;font-size:12px;line-height:16px;font-weight:500}.sg-tag .i{width:14px;height:14px}
+.sg-tag+.sg-b,.sg-go{margin-top:calc(24*var(--u))}
+
+.sg-ft{margin-top:auto;padding-top:calc(32*var(--u))}
+.sg-ft p{margin-bottom:calc(10*var(--u));color:var(--mut);font-size:max(11px,calc(11.5*var(--u)));line-height:16px;letter-spacing:-.012em;white-space:nowrap}
+.sg-ft ul{display:flex;gap:calc(24*var(--u))}
+
+/* right: the panel and the cat */
+.sg-r{position:sticky;top:0;height:100vh;height:100svh;padding:var(--in) var(--in) var(--in) 0}
+.sg-p{position:relative;height:100%;border:1px solid rgb(27 26 26/.1);border-radius:calc(16*var(--u));background:var(--y);overflow:hidden;overflow:clip;container:sgp/size}
+.sg-q{position:absolute;left:0;right:0;top:27cqh;padding:0 16px;text-align:center;font:500 clamp(22px,7cqw,56px)/1.22 var(--head);letter-spacing:-.02em}.sg-q span{display:block}
+.sg-cat{position:absolute;left:50%;bottom:-1px;width:min(84cqw,92cqh);height:auto;translate:-50% 0;animation:sg-peek 600ms var(--out) 120ms both}@keyframes sg-peek{from{transform:translateY(60%)}}
+.sg-cat .eye{transform-box:fill-box;transform-origin:50% 50%;transition:transform 140ms ease}
+.sg-cat .pup{transition:transform 160ms var(--out)}.sg-cat.idle .pup{transition-duration:420ms}
+.sg-cat.blink .eye{animation:sg-blink 220ms ease-in-out}@keyframes sg-blink{50%{transform:scaleY(.06)}}
+.sg-cat.shut .eye{transform:scaleY(.06)}
+
+@media (hover:hover) and (pointer:fine){
+  .sg-b:hover:not([aria-busy=true]):not(.sg-me),.sg-x:hover,.sg-file button:hover{background:var(--soft)}
+  .sg-b.y:hover:not([aria-busy=true]){background:#F7BD17}
+  .sg-a:hover{color:var(--k);text-decoration-color:rgb(27 26 26/.3)}.sg-a.k:hover{text-decoration-color:var(--k)}
+}
+
+/* a tablet: controls for a finger, and Safari does not zoom into the field */
+@media (pointer:coarse){.sg{--ctl:44px}.sg-i{font-size:16px}}
+
+/* ---------- narrower than 820: the panel becomes a low strip above the form, controls grow for a finger ---------- */
+@media (max-width:819px){
+  .sg{--u:1px;--ctl:44px;display:flex;flex-direction:column;font-size:15px}
+  .sg-r{position:relative;order:-1;height:auto;padding:12px 12px 0}
+  .sg-p{height:148px;border-radius:20px;container-type:size}
+  .sg-q{top:50%;left:20px;right:auto;padding:0;text-align:left;font-size:clamp(16px,5.3cqw,24px);line-height:1.2;transform:translateY(-50%)}
+  .sg-cat{left:auto;right:max(12px,4.5cqw);width:min(45cqw,178px);translate:none}
+  .sg-l{flex:1}
+  .sg-c{width:min(100% - 40px,400px);padding:24px 0 max(24px,env(safe-area-inset-bottom))}
+  .sg-top{height:32px;margin-bottom:22px}.sg-logo img{height:32px}.sg-x{width:38px;height:38px;border-radius:10px}.sg-x .i{width:16px;height:16px}
+  .sg h1{font-size:24px;line-height:30px}.sg-sub,.sg-lead{margin-top:6px}
+  .sg-ws{gap:10px;margin-top:24px}.sg-ws.l{margin-top:22px}
+  .sg-b,.sg-i{border-radius:10px}.sg-b img{width:20px;height:20px}
+  .sg-i{font-size:16px}.sg-file button{width:36px;height:36px}
+  .sg-or,.sg-more+.sg-or{margin:20px 0}.sg-more+.sg-or{margin-top:12px}.sg-more{margin-top:8px}
+  .sg-a{padding:6px 0;margin:-6px 0}.sg-more .sg-a{padding:8px 12px;margin:0}.sg-back{margin:-6px 0 6px -3px}
+  .sg-f>.sg-b{margin-top:14px}.sg-new{margin-top:26px}
+  .sg-ft{padding-top:26px}
+}
+@media (max-width:359px){.sg-ft p{white-space:normal}.sg-p{height:124px}}
+
+@media (prefers-reduced-motion:reduce){
+  .sg *,.sg *::before,.sg *::after{animation-duration:1ms!important;animation-delay:0ms!important;transition-duration:1ms!important}
+  .sg .spin{animation:none!important}
+  .sg .sg-cat,.sg-body,.sg-err{animation:none!important}
+}
+
+/* ---------- app only: states the design does not draw ---------- */
+html:has(>.start),.start{background:var(--beige)}
+@media (max-width:819px){.start{padding-bottom:0}}
+.sg-say{margin-top:calc(12*var(--u))}
+.sg-shown{margin-top:calc(12*var(--u))}
+.sg-a[aria-busy=true]{cursor:progress}
+/* app.css presses every button in a little: here only the big ones move */
+.sg button:where(.sg-a,.sg-file button,[aria-busy=true]):active:not(:disabled){transform:none}
+/* a link to a wallet must look like the button next to it: browsers reset the word spacing of buttons only */
+a.sg-b{word-spacing:normal}.sg-b small{line-height:inherit}
+/* On a phone the hint is longer than on the design, "Open in app": it goes along the line instead of over the name. */
+@media (max-width:819px){.sg-b.far{justify-content:flex-start;gap:10px}}
+@media (max-width:349px){.sg-b.far small{display:none}}

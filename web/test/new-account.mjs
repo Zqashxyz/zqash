@@ -1,0 +1,76 @@
+// Real money on the live site: a new account from the sign-in page, a deposit, everything back to the main wallet. The key file stays, so the money can always be returned: open it in the app or run test/privy-money.mjs with "out".
+//   VITE_NETWORK=mainnet ZQASH_TEST_RPC=<node> node test/new-account.mjs <chrome> <main wallet key> <1440|390> <screenshots>
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { Connection, Keypair } from "@solana/web3.js";
+import { chromium } from "playwright-core";
+import { ui } from "./ui.mjs";
+import { injectWallet } from "./wallet.mjs";
+
+const [chrome, userPath, width, shots, url = "https://app.zqash.xyz"] = process.argv.slice(2), phone = width === "390", t0 = Date.now(), AMOUNT = process.env.ZQASH_TEST_DEPOSIT ?? "0.1";
+mkdirSync(shots, { recursive: true });
+const user = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(userPath, "utf8")))), me = user.publicKey.toBase58(), rpc = new Connection(process.env.ZQASH_TEST_RPC, "confirmed"), balance = async () => (await rpc.getBalance(user.publicKey)) / 1e9;
+const dir = mkdtempSync(join(process.env.ZQASH_TEST_KEYS ?? homedir(), "zqnew-")), keyFile = join(dir, "key.json"), lines = [], hosts = new Set(), log = (...x) => console.log(((Date.now() - t0) / 1000).toFixed(0).padStart(5), ...x);
+const b = await chromium.launch({ executablePath: chrome, args: ["--no-sandbox"] }), c = await b.newContext({ viewport: { width: Number(width), height: phone ? 844 : 900 }, hasTouch: phone, isMobile: phone, acceptDownloads: true });
+c.on("console", (m) => ["error", "warning"].includes(m.type()) && lines.push(m.text()));
+c.on("weberror", (e) => lines.push(e.error().message));
+c.on("request", (r) => hosts.add(new URL(r.url()).host));
+await injectWallet(c, user, ["Phantom", "Solflare", "Backpack"]);
+const p = await c.newPage(), at = ui(() => p), tap = (id) => p.locator(`[data-test="${id}"]`).click(), see = (t, timeout = 60_000) => p.getByText(t).locator("visible=true").first().waitFor({ timeout });
+let shot = 0;
+const snap = async (n) => { await p.waitForTimeout(400); await p.screenshot({ path: `${shots}/live-money-${width}-${String(++shot).padStart(2, "0")}-${n}.png` }); };
+const failed = async (e) => { await p.screenshot({ path: `${shots}/live-money-${width}-failed.png` }).catch(() => {}); console.error(e, "\n", [...new Set(lines)].join("\n ")); console.log("return the money: test/privy-money.mjs ... out", keyFile, me); process.exit(1); };
+process.on("uncaughtException", failed);
+process.on("unhandledRejection", failed);
+
+const before = await balance();
+log("main wallet", me, before, "SOL, the key of the new account:", keyFile);
+await p.goto(url);
+await see("Create your account");
+await snap("start");
+await tap("wallet-Phantom");
+await see("Your wallet is connected");
+assert.ok(await p.evaluate(() => !!localStorage.getItem("privy:token")), "signed in to Privy");
+await snap("connected");
+await tap("create");
+await see("Lose this key, lose the account.");
+await snap("save");
+const [dl] = await Promise.all([p.waitForEvent("download"), tap("save-key")]);
+await dl.saveAs(keyFile);
+await p.locator('[data-test="key-input"]').setInputFiles(keyFile);
+await see("Your private account is ready");
+await snap("ready");
+await tap("ready-next");
+log("a new account, its key is saved and checked");
+await p.locator("#amount").fill(AMOUNT);
+await see("In your wallet");
+await snap("add");
+await p.locator('[data-test="deposit"]:enabled').click();
+// A main wallet that was used this month already gave its tickets to another account: the app warns before anything is sent, and a deposit with a withdrawal still works.
+const warned = p.getByText("Another account already took this main wallet's fresh wallets").first().waitFor({ timeout: 20_000 }).then(async () => {
+  await snap("tickets-elsewhere");
+  log("the app warned that the tickets of this wallet are in another account, going on");
+  await p.locator('[data-test="continue"]:enabled').click();
+}, () => {});
+await Promise.all([at.balance(/^0\.0?[19]\d* SOL$/, 150_000), warned]);
+await snap("deposited");
+log("deposited", AMOUNT);
+await at.home();
+await tap("go-withdraw");
+await p.locator('[data-test="to"]').fill(me);
+await p.getByRole("button", { name: "Max" }).click();
+await tap("timing");
+await snap("withdraw");
+await tap("withdraw");
+await p.waitForFunction(() => /^Done$/m.test(document.body.innerText), null, { timeout: 180_000 });
+await snap("withdrawn");
+await at.home();
+await snap("home");
+for (const h of (await at.history()).slice(0, 4)) console.log("     ", ...h);
+await p.waitForTimeout(4000);
+const after = await balance();
+log("main wallet", after, "SOL, spent", (before - after).toFixed(9), "| hosts:", [...hosts].join(", "), "| console:", [...new Set(lines)].join(" | ") || "clean");
+await b.close();
+process.exit(0);

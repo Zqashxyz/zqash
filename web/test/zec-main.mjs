@@ -36,7 +36,7 @@ const snap = async (name) => (await p.waitForTimeout(300), p.screenshot({ path: 
 const at = ui(() => p);
 await page();
 if (!RESUME) {
-await tap("connect");
+await tap("more-wallets");
 await tap("wallet-Test Wallet");
 await tap("create");
 const [dl] = await Promise.all([p.waitForEvent("download"), tap("save-key")]);
@@ -78,7 +78,6 @@ dream = false;
 // The page keeps the rates it has loaded.
 await page("the market rate again");
 } else {
-  await tap("have-key");
   await p.locator('[data-test="key-input"]').setInputFiles(RESUME);
   await at.balance(/^0\.00975 ZEC$/);
   await tap("go-add");

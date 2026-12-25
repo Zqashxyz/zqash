@@ -85,7 +85,7 @@ const inUse = async (n, of, timeout) => {
 const TOKEN = /\btiers?\b|\btoken\b|\bholder\b|\bupgrade\b|\bbuy\b|\$zqash/i;
 
 await p.goto(url);
-await tap("connect");
+await tap("more-wallets");
 await tap("wallet-Test Wallet");
 await tap("create");
 const [dl] = await Promise.all([p.waitForEvent("download"), tap("save-key")]);

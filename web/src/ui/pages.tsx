@@ -5,6 +5,7 @@ import { config, solscan } from "../config.ts";
 import { money } from "../lib/money.ts";
 import type { Go } from "../lib/nav.ts";
 import { liveOps, returning, waiting, worth } from "../lib/stats.ts";
+import { forgetWallet } from "../lib/wallet.ts";
 import type { HistoryView, View, WalletView } from "../protocol.ts";
 import type { IconName } from "./icons.ts";
 import { NoWallets } from "./home.tsx";
@@ -113,7 +114,7 @@ export function Key({ sure, ask }: { sure: boolean; ask(sure: boolean): void }) 
           <div className="fill"><Art f="shield" /></div>
         </section>
         <section className="card keyc out en" style={n(2)}><h2>Sign out of this device</h2>
-          {sure ? <><p className="note" role="status">The account leaves this device. You can open it again only with your key file.</p><div className="push"><Action run={async () => { await client.forget(); forgetNow(); location.reload(); }} data-test="forget-yes">I have my key file, sign out</Action><Action kind="w" run={() => ask(false)}>Stay</Action></div></>
+          {sure ? <><p className="note" role="status">The account leaves this device. You can open it again only with your key file.</p><div className="push"><Action run={async () => { await client.forget(); forgetNow(); await forgetWallet(); location.reload(); }} data-test="forget-yes">I have my key file, sign out</Action><Action kind="w" run={() => ask(false)}>Stay</Action></div></>
             : <><p className="txt">Your money stays in the pool. This browser forgets the account.</p><div className="push"><Action kind="w" run={() => ask(true)} data-test="forget"><Icon n="log-out" c="s" />Sign out of this device</Action></div></>}
         </section>
       </div>
