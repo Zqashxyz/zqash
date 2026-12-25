@@ -20,22 +20,24 @@ Static files only: the app has no server of its own. `index.html` is the app, Ho
 
 ## Sign-in
 
-The main wallet connects through Wallet Standard and signs one message for Privy (`src/lib/wallet.ts`, `src/lib/privy.tsx`). `deploy/deploy.sh` builds with `VITE_LOGIN=privy`; the app id comes from `ZQASH_PRIVY_APP_ID` or `VITE_PRIVY_APP_ID`. `VITE_LOGIN=wallet` builds the app without Privy. The app secret is not used anywhere.
+Every wallet button opens the window of Privy, the wallet connects and signs one message there (`src/lib/wallet.ts`, `src/lib/privy.tsx`). `deploy/deploy.sh` builds with `VITE_LOGIN=privy`; the app id comes from `ZQASH_PRIVY_APP_ID` or `VITE_PRIVY_APP_ID`. `VITE_LOGIN=wallet` builds the app without Privy. The app secret is not used anywhere.
 
 The page before the account is `src/ui/start.tsx` and `src/start.css`: one frame (logo, X, footer, the panel with the cat), only its middle changes. It takes from `lib/wallet.ts`:
 
 | | |
 |---|---|
-| `choices(state, ["Phantom", "Solflare", "Backpack"])` | the buttons: `connect()` when the wallet is in the browser, otherwise `href` and a hint (Install, on a phone Open in app) |
-| `connect()` | true: signed in. false: another button was pressed meanwhile. A refusal is an error with a ready text (`errorText`) |
-| `moreWallets()` | the common window of Privy: `connected`, `closed`, or `down`: show `choices(state)` without names |
-| `state.step` | what is happening: `connect`, `sign`, `check`, `list`. null: nothing |
+| `BUTTONS` | the three buttons, the same whether the wallet is in the browser or not |
+| `enter(name)` | the window of Privy with this wallet on top, without a name: More wallets. `connected`, `closed`, or `down`: Privy does not answer and this wallet is not in the browser, show `choices(state)`. A refusal is an error with a ready text (`errorText`) |
+| `choices(state)` | our own list: `connect()` when the wallet is in the browser, otherwise `href` and a hint (Install, on a phone Open in app) |
+| `state.step` | what is happening: `load` (the window is on its way), `open`, `connect` (without Privy, the wallet itself is asked). null: nothing |
 | `state.switched` | the user chose another account in the wallet and has to connect it |
 
+- `login()` of the SDK (3.54.0) cannot open on one wallet, so the pressed one stands first. The window shows wallets that are not installed too: on a computer it opens the page of the extension, on a phone our page inside the wallet app.
+- A refusal closes the window, the page says why. A window closed without an answer ends the question to the wallet, otherwise the SDK would wait for it until a reload.
 - Privy is loaded only when somebody signs in or out. An open page, a reload and an account opened with its key send nothing there.
 - Privy is blocked, silent or answers with an error: the wallet is connected directly. It is not an error for the user.
-- Privy gets the address of the main wallet, its signature, the name of the wallet app and the IP. Its own frame also sends a browser check (Cloudflare) and its CSP reports (Datadog).
-- Their SDK also asks WalletConnect for a list of wallets. `vite.config.ts` removes that request, a new version of the SDK that moves it stops the build.
+- Privy gets the address of the main wallet, its signature, the names of the Solana wallets in the browser and the IP. Its own frame also sends a browser check (Cloudflare) and its CSP reports (Datadog).
+- Their SDK also asks WalletConnect for a list of wallets. `vite.config.ts` puts our own list in place of that request, a new version of the SDK that moves it stops the build.
 
 ## Commands
 

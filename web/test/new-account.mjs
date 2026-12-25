@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Connection, Keypair } from "@solana/web3.js";
 import { chromium } from "playwright-core";
 import { ui } from "./ui.mjs";
-import { injectWallet } from "./wallet.mjs";
+import { injectWallet, signIn } from "./wallet.mjs";
 
 const [chrome, userPath, width, shots, url = "https://app.zqash.xyz"] = process.argv.slice(2), phone = width === "390", t0 = Date.now(), AMOUNT = process.env.ZQASH_TEST_DEPOSIT ?? "0.1";
 mkdirSync(shots, { recursive: true });
@@ -30,7 +30,7 @@ log("main wallet", me, before, "SOL, the key of the new account:", keyFile);
 await p.goto(url);
 await see("Create your account");
 await snap("start");
-await tap("wallet-Phantom");
+await signIn(p);
 await see("Your wallet is connected");
 assert.ok(await p.evaluate(() => !!localStorage.getItem("privy:token")), "signed in to Privy");
 await snap("connected");

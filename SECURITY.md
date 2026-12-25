@@ -21,6 +21,6 @@ Useful in a report: what an attacker gains, the steps, and a transaction or a te
 - The proof has 111 proven bits against a classical computer on mainnet, 103 on devnet. Against a quantum computer we estimate about half of that.
 - A malicious script or extension on the page can ask the app for anything the user can.
 - The relayer sees the address of a fresh wallet when it sends the payout. It does not learn which account it belongs to.
-- Privy, the sign-in service, sees the main wallet, its signature, the name of the wallet app and the IP address of the person who signs in. Its window also uses Cloudflare (bot check) and Datadog (error reports), which see the IP address. It never gets the account key or a fresh wallet. The app works without it.
+- Privy, the sign-in service, sees the main wallet, its signature, the names of the Solana wallets in the browser and the IP address of the person who signs in. Its window also uses Cloudflare (bot check) and Datadog (error reports), which see the IP address. It never gets the account key or a fresh wallet. The app works without it.
 - The number of active wallets per tier is kept by the site, not by the program: a custom client can go around it. This does not put money at risk.
 - ZEC on Solana is a bridged token. Its safety depends on the bridge.

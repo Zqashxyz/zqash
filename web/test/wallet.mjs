@@ -7,7 +7,24 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 export const NET = { rpc: process.env.ZQASH_TEST_RPC ?? "https://api.devnet.solana.com", relay: process.env.ZQASH_TEST_RELAY ?? "relay.zqash.xyz", hosts: process.env.ZQASH_TEST_HOSTS };
 export const browserArgs = ["--no-sandbox", ...(NET.hosts ? [`--host-resolver-rules=${NET.hosts}`, "--ignore-certificate-errors"] : [])];
 
-/** `second`: one more account of the same wallet. `names`: one wallet or several with the same accounts; Phantom, Solflare and Backpack get their real icons. In the page: __deny refuses a transaction, __denyConnect and __denyMessage the other two windows, __hold and __holdConnect leave the windows open, __broken fails without a reason, __switch(1) chooses the other account. */
+/** Sign-in from the button of a wallet: the window of Privy opens, this wallet stands first in it, a press there signs in. */
+export async function signIn(page, name = "Phantom") {
+  await page.locator(`[data-test="wallet-${name}"]`).click();
+  await settled(page, name);
+  await page.locator("#privy-modal-content button").getByText(name, { exact: true }).first().click();
+}
+/** The window slides in and may draw its content twice, in a slow browser this takes a while. Waits until it is still, returns its lines. */
+export async function settled(page, name) {
+  let was = "", same = 0;
+  for (const end = Date.now() + 30_000; Date.now() < end; await page.waitForTimeout(150)) {
+    const s = await page.evaluate(() => { const e = document.getElementById("privy-modal-content"), r = e?.getBoundingClientRect(); return e ? `${e.innerText}\n${Math.round(r.top)} ${Math.round(r.height)}` : ""; });
+    same = s === was ? same + 1 : 0;
+    was = s;
+    if (same >= 2 && s.split("\n").includes(name)) return s.split("\n");
+  }
+  throw new Error(`the window of Privy without ${name}: ${JSON.stringify(was)}`);
+}
+/** `second`: one more account of the same wallet. `names`: one wallet or several with the same accounts; Phantom, Solflare and Backpack get their real icons. In the page: __deny refuses a transaction, __denyConnect and __denyMessage the other two windows, __hold and __holdConnect leave the windows open (__answer() approves the second one later), __noMessage is a hardware wallet that cannot sign messages, __broken fails without a reason, __switch(1) chooses the other account. */
 export async function injectWallet(context, user, names = "Test Wallet", second) {
   const users = [user, ...(second ? [second] : [])], who = (address) => users.find((u) => u.publicKey.toBase58() === address);
   const rpc = new Connection(NET.rpc, "confirmed");
@@ -32,10 +49,10 @@ export async function injectWallet(context, user, names = "Test Wallet", second)
       version: "1.0.0", name, icon, chains,
       get accounts() { return accounts; },
       features: {
-        "standard:connect": { version: "1.0.0", connect: async (o) => { if (globalThis.__denyConnect && !o?.silent) refuse(); if (globalThis.__broken && !o?.silent) throw new Error("Internal error"); if (globalThis.__holdConnect && !o?.silent) await new Promise(() => {}); return { accounts: (accounts = [active()]) }; } },
+        "standard:connect": { version: "1.0.0", connect: async (o) => { if (globalThis.__denyConnect && !o?.silent) refuse(); if (globalThis.__broken && !o?.silent) throw new Error("Internal error"); if (globalThis.__holdConnect && !o?.silent) await new Promise((ok) => (globalThis.__answer = ok)); return { accounts: (accounts = [active()]) }; } },
         "standard:disconnect": { version: "1.0.0", disconnect: async () => void (accounts = []) },
         "standard:events": { version: "1.0.0", on: (_, f) => (heard.add(f), () => heard.delete(f)) },
-        "solana:signMessage": { version: "1.0.0", signMessage: async (...l) => globalThis.__denyMessage ? refuse() : globalThis.__hold ? new Promise(() => {}) : Promise.all(l.map(async (x) => ({ signedMessage: x.message, signature: Uint8Array.from(await __signMessage([...x.message], x.account.address)) }))) },
+        "solana:signMessage": { version: "1.0.0", signMessage: async (...l) => globalThis.__denyMessage ? refuse() : globalThis.__noMessage ? Promise.reject(new Error("Not supported on this device")) : globalThis.__hold ? new Promise(() => {}) : Promise.all(l.map(async (x) => ({ signedMessage: x.message, signature: Uint8Array.from(await __signMessage([...x.message], x.account.address)) }))) },
         "solana:signTransaction": {
           version: "1.0.0", supportedTransactionVersions: ["legacy", 0],
           signTransaction: async (...l) => Promise.all(l.map(async (x) => {

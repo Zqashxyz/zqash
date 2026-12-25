@@ -4,6 +4,8 @@ import type { Nav } from "../../src/lib/nav.ts";
 import type { HistoryView, OpView, Problem, View, WalletView } from "../../src/protocol.ts";
 
 export interface State {
+  /** Jupiter does not know the coin yet */
+  noRoute?: boolean;
   view: View | null;
   /** main wallet connected */
   main: boolean;
@@ -91,5 +93,5 @@ export const states: Record<string, Make> = {
   reveal: ready(false), "reveal-found": ready(true),
   wallets: home({ page: "wallets" }), wallet: wallet(2), "wallet-terminal": wallet(2, "Axiom"), "wallet-basedbot": wallet(2, "BasedBot"), "wallet-key": wallet(2, "Backpack", [['[data-test="copy-key"]']]), "wallet-coming": wallet(0), "wallet-returned": wallet(4),
   "send-back-pick": home({ panel: { at: "pick" } }), "send-back": home({ panel: { at: "confirm", index: 3 } }), "send-back-tokens": home({ panel: { at: "confirm", index: 2 } }),
-  history: home({ page: "history" }), "account-key": home({ page: "key" }), "sign-out": home({ page: "key", sure: true }), tiers: home({ page: "tiers" }, (v) => void token(v), { acts: [[AMOUNT, "2"]] }), "tiers-bought": home({ page: "tiers" }, (v) => void token(v, 25)), "tiers-guest": home({ page: "tiers" }, (v) => { token(v); const { name: _, next: __, ...t } = v.terms!; v.terms = t; }, { main: false }),
+  history: home({ page: "history" }), "account-key": home({ page: "key" }), "sign-out": home({ page: "key", sure: true }), tiers: home({ page: "tiers" }, (v) => void token(v), { acts: [[AMOUNT, "2"]] }), "tiers-no-route": home({ page: "tiers" }, (v) => void token(v), { acts: [[AMOUNT, "2"]], noRoute: true }), "tiers-bought": home({ page: "tiers" }, (v) => void token(v, 25)), "tiers-guest": home({ page: "tiers" }, (v) => { token(v); const { name: _, next: __, ...t } = v.terms!; v.terms = t; }, { main: false }),
 };

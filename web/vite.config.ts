@@ -14,22 +14,32 @@ const social = config.x ? `<a class="social" href="${config.x}" target="_blank" 
 const states = { name: "states", enforce: "pre" as const, resolveId: (id: string, from?: string) => (/^\.\.?\/client\.ts$/.test(id) && from?.startsWith(root + "src/") ? root + "test/states/client.ts" : null) };
 
 /**
- * The window of Privy asks WalletConnect for a list of wallets, even with WalletConnect turned off. We use only wallets found in the browser,
- * so nobody but Privy has to see the IP of the user: the list is empty and the request is gone. If a new version of the SDK moves this code, the build stops.
+ * Two changes in the code of Privy. If a new version of the SDK moves these places, the build stops.
+ * 1. The window asks WalletConnect for a list of wallets, even with WalletConnect turned off. Nobody but Privy has to see the IP of the user, so the request is gone
+ *    and our own list is in its place. With an empty list the window hides the wallets that are not in this browser.
+ * 2. A wallet that is not in the browser. On a computer the window opens the page of the extension only for Phantom, and for the others a link made for phones. Now it is the extension for all of them.
  */
-let quiet = false;
-const noWalletConnect = {
-  name: "no-walletconnect-list",
+const listings = Object.fromEntries(config.wallets.filter((w) => w.standard).map((w) => {
+  const id = w.standard!.toLowerCase();
+  return [id, { id, slug: id, name: w.name, homepage: w.install, chains: ["solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp"], mobile: { native: "", universal: "" }, image_url: { sm: w.icon, md: w.icon, lg: w.icon } }];
+}));
+const edits: [RegExp, string][] = [
+  [/await fetch\(\w+\)(?=;return \w+\.ok\?Object\.values\(\(await \w+\.json\(\)\)\.listings\))/, `new Response(${JSON.stringify(JSON.stringify({ listings }))})`],
+  [/(?<=\(\{isMobile:\w+,walletConfig:\w+\}\)\{return!\w+)&&"phantom"===\w+\?\.client(?=\})/, ""],
+];
+const made = new Set<number>();
+const privyWindow = {
+  name: "privy-window",
   transform(code: string, id: string) {
-    if (!id.includes("@privy-io/react-auth") || !code.includes("explorer-api.walletconnect.com")) return null;
-    const next = code.replace(/await fetch\(\w+\)(?=;return \w+\.ok\?Object\.values\(\(await \w+\.json\(\)\)\.listings\))/, () => ((quiet = true), `new Response('{"listings":{}}')`));
-    return { code: next, map: null };
+    if (!id.includes("@privy-io/react-auth")) return null;
+    const next = edits.reduce((s, [from, to], i) => s.replace(from, () => (made.add(i), to)), code);
+    return next === code ? null : { code: next, map: null };
   },
-  buildEnd(e?: Error) { if (!e && process.env.VITE_LOGIN === "privy" && !quiet) throw new Error("the request of Privy to WalletConnect was not found: look at noWalletConnect in vite.config.ts"); },
+  buildEnd(e?: Error) { if (!e && process.env.VITE_LOGIN === "privy" && made.size < edits.length) throw new Error("the code of Privy has changed: look at privyWindow in vite.config.ts"); },
 };
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), mode === "production" && noWalletConnect, mode === "states" && states, { name: "social", transformIndexHtml: (h: string) => h.replace("<!--x-->", social) }],
+  plugins: [react(), mode === "production" && privyWindow, mode === "states" && states, { name: "social", transformIndexHtml: (h: string) => h.replace("<!--x-->", social) }],
   resolve: { dedupe, alias },
   define: { global: "globalThis" },
   build: {

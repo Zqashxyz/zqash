@@ -5,7 +5,7 @@ import { unbase64, view } from "../../packages/account/src/bytes.ts";
 import type { Plan, Settings } from "../admin/settings.ts";
 import { cached } from "../admin/pool-view.ts";
 import type { RpcChain } from "../client/index.ts";
-import { curveAddress, curvePrice, readCurve } from "./pump.ts";
+import { curveAddress, curveUsd, quoteByMint, readCurve } from "./pump.ts";
 
 export const SOL_MINT = "So11111111111111111111111111111111111111112";
 export interface JupiterAccess {
@@ -71,9 +71,9 @@ export class TokenDesk {
     let f = this.#prices.get(mint);
     // The rate is gone: we live on the last one for 10 minutes so that a Jupiter outage does not take a tier away from anyone.
     if (!f) this.#prices.set(mint, (f = cached(20_000, async () => {
-      const p = Number((await jupiter(this.#jupiter, `/price/v3?ids=${mint}`).catch((e) => { if (mint === SOL_MINT) throw e; }))?.[mint]?.usdPrice);
+      const p = Number((await jupiter(this.#jupiter, `/price/v3?ids=${mint}`).catch((e) => { if (quoteByMint(mint)) throw e; }))?.[mint]?.usdPrice);
       if (p > 0) return p;
-      const c = mint === SOL_MINT ? null : await this.#curve(mint);
+      const c = quoteByMint(mint) ? null : await this.#curve(mint);
       if (!c) throw new Error("no market price");
       return c;
     }, 600_000)));
@@ -81,8 +81,8 @@ export class TokenDesk {
   }
   /** The market is silent about the token: the price of its pump.fun curve. */
   async #curve(mint: string): Promise<number | null> {
-    const { decimals } = await this.mint(mint), [a] = await this.#chain.accounts([curveAddress(mint)]), sol = curvePrice(readCurve(a), decimals);
-    return sol && sol * (await this.#market(SOL_MINT));
+    const { decimals } = await this.mint(mint), [a] = await this.#chain.accounts([curveAddress(mint)]);
+    return curveUsd(readCurve(a), decimals, (quote) => this.#market(quote));
   }
   /** Confirmed and without a cache: a purchase is visible at once. */
   async balance(ca: string, wallet: string): Promise<bigint> {

@@ -11,7 +11,7 @@ import { base58 } from "@scure/base";
 import * as playwright from "playwright-core";
 import { AccountKey, exportKeyFile } from "../../packages/account/src/keys.ts";
 import { origin } from "./origin.mjs";
-import { injectWallet } from "./wallet.mjs";
+import { injectWallet, settled, signIn } from "./wallet.mjs";
 
 const [chrome, aPath, bPath, width, shots] = process.argv.slice(2), ENGINE = process.env.ZQASH_TEST_ENGINE ?? "chromium", CR = ENGINE === "chromium", phone = width === "390";
 mkdirSync(shots, { recursive: true });
@@ -41,7 +41,7 @@ const wallet = () => p.evaluate(() => localStorage.getItem("zqash:wallet:address
 const failed = async (e) => { await p.screenshot({ path: `${shots}/${ENGINE}-${width}-failed.png` }).catch(() => {}); console.error(e, "\n", [...new Set(lines)].slice(0, 20).join("\n ")); process.exit(1); };
 process.on("uncaughtException", failed);
 process.on("unhandledRejection", failed);
-const enter = async (who) => { await tap("wallet-Phantom"); await p.locator('[data-test="create"]').waitFor({ timeout: 40_000 }); assert.equal(await wallet(), who); assert.ok(await session(), "Privy session"); };
+const enter = async (who) => { await signIn(p); await p.locator('[data-test="create"]').waitFor({ timeout: 40_000 }); assert.equal(await wallet(), who); assert.ok(await session(), "Privy session"); };
 
 // 1. The page itself does not ask Privy for anything
 await p.goto(site.url);
@@ -52,11 +52,11 @@ log("the page is open, requests to Privy: 0");
 await snap("connect");
 // 2. Refusals
 await set("__denyConnect", true);
-await tap("wallet-Phantom");
+await signIn(p);
 await see("You declined it in your wallet");
 await set("__denyConnect", false);
 await set("__denyMessage", true);
-await tap("wallet-Phantom");
+await signIn(p);
 await p.locator(".sg-err").waitFor({ state: "detached" });
 await see("You declined it in your wallet");
 await snap("declined");
@@ -66,8 +66,8 @@ log("refused the connection, refused the signature: not signed in, the message i
 // 3. Reload while the signature window is open
 await set("__denyMessage", false);
 await set("__hold", true);
-await tap("wallet-Phantom");
-await see("Sign the message in your wallet");
+await signIn(p);
+await see("Sign to verify");
 await snap("sign");
 await p.reload();
 await p.locator('[data-test="more-wallets"]').waitFor();
@@ -110,6 +110,7 @@ await p.locator("#privy-modal-content").getByRole("button", { name: /close/i }).
 await p.locator('[data-test="more-wallets"]:enabled').waitFor();
 assert.equal(await wallet(), null);
 await tap("more-wallets");
+await settled(p, "Phantom");
 await p.locator("#privy-modal-content").getByText("Phantom", { exact: true }).first().click();
 await p.locator('[data-test="create"]').waitFor({ timeout: 40_000 });
 assert.equal(await wallet(), a);

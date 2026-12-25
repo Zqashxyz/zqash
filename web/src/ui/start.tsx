@@ -4,7 +4,7 @@ import { AppError, client } from "../client.ts";
 import { config } from "../config.ts";
 import { short } from "../lib/money.ts";
 import { errorText } from "../lib/problems.ts";
-import { choices, moreWallets, type Choice, type MainWallet, type WalletState } from "../lib/wallet.ts";
+import { BUTTONS, choices, enter, type Choice, type Entered, type MainWallet, type WalletState } from "../lib/wallet.ts";
 import { watchPointer } from "./eyes.ts";
 import type { IconName } from "./icons.ts";
 import { saveFile } from "./pages.tsx";
@@ -54,29 +54,34 @@ export const Boot = () => <h1 role="status">Opening Zqash…</h1>;
 export const Blocked = () => <><h1 tabIndex={-1}>Your browser blocked storage</h1><p className="sg-sub">Zqash keeps your account on this device. Turn off private browsing or open the page in another browser.</p></>;
 
 // ---------- sign-in ----------
-const STEP = { connect: "Open your wallet and approve the connection.", sign: "Sign the message in your wallet. It moves no money.", check: "Signing you in…", list: "" };
-/** One wallet: a button when it is in this browser, otherwise a link to get it. The others keep working while one waits: its window may be closed already. */
-function WalletButton({ w, state, run, name = w.name }: { w: Choice; state: WalletState; run(f: () => Promise<boolean>): void; name?: string }) {
-  if (!w.connect) return <Out className={`sg-b has ${w.hint === "Open in app" ? "far" : ""}`} href={w.href!} data-test={`wallet-${w.name}`}><Logo src={w.icon} s={18} />{name}<small>{w.hint}</small></Out>;
-  const step = state.step?.name === w.name ? state.step.at : null;
-  return <button type="button" className="sg-b" aria-busy={step ? true : undefined} onClick={() => { if (!step) run(w.connect!); }} data-test={`wallet-${w.name}`}>{step ? <><Spinner />{step === "check" ? STEP.check : "Waiting for your wallet"}</> : <><Logo src={w.icon} s={18} />{name}</>}</button>;
+/** Our own list: a button when the wallet is in this browser, otherwise a link to get it. A press while it waits asks the wallet again: its window may be closed already. */
+function WalletButton({ w, state, run }: { w: Choice; state: WalletState; run(f: () => Promise<boolean>): void }) {
+  if (!w.connect) return <Out className={`sg-b has ${w.hint === "Open in app" ? "far" : ""}`} href={w.href!} data-test={`wallet-${w.name}`}><Logo src={w.icon} s={18} />{w.name}<small>{w.hint}</small></Out>;
+  const waits = state.step?.name === w.name;
+  return <button type="button" className="sg-b" aria-busy={waits || undefined} onClick={() => run(w.connect!)} data-test={`wallet-${w.name}`}>{waits ? <><Spinner />Waiting for your wallet</> : <><Logo src={w.icon} s={18} />{w.name}</>}</button>;
 }
-/** What the wallet asks for, or that it was switched. Stands where the error stands. */
-const Hint = ({ state }: { state: WalletState }) => {
-  const t = state.step?.at === "sign" ? STEP.sign : state.switched && !state.step ? "You switched wallets. Connect the new one." : "";
-  return t ? <p className="sg-hint sg-say" role="status">{t}</p> : null;
-};
+/** Stands where the error stands. */
+const Hint = ({ state }: { state: WalletState }) => (state.switched && !state.step ? <p className="sg-hint sg-say" role="status">You switched wallets. Connect the new one.</p> : null);
 export function Enter({ state, more }: { state: WalletState; more(): void }) {
-  const main = state.current, a = useRun(), listing = state.step?.at === "list";
-  // The pressed button is gone after a sign-in: the keyboard goes on from the title.
-  const connect = (f: () => Promise<boolean>) => void a.run(async () => { if (await f()) document.querySelector<HTMLElement>("#start h1")?.focus({ preventScroll: true }); });
+  const main = state.current, a = useRun(), step = state.step;
+  /** The spinner is there until the window of Privy is on the screen. Without Privy the wallet itself may keep silent: then a press asks it again. */
+  const waits = (name: string) => step?.name === name && step.at !== "open", asked = (name: string) => step?.name === name && step.at === "connect";
+  const press = (name: string) => {
+    if (waits(name) && !asked(name)) return;
+    void a.run(async () => {
+      const r = await enter(name);
+      if (r === "down") more();
+      // The pressed button is gone after a sign-in: the keyboard goes on from the title.
+      if (r === "connected") document.querySelector<HTMLElement>("#start h1")?.focus({ preventScroll: true });
+    });
+  };
   return (
     <>
       <h1 tabIndex={-1}>Create your account</h1><p className="sg-sub">{main ? "Your wallet is connected" : "Connect your Solana wallet to get started"}</p>
       {main ? <Connected main={main} />
-        : <><div className="sg-ws">{choices(state, ["Phantom", "Solflare", "Backpack"]).map((w) => <WalletButton key={w.name} w={w} state={state} run={connect} name={`Continue with ${w.name}`} />)}</div>
+        : <><div className="sg-ws">{BUTTONS.map(({ name, icon }) => <button key={name} type="button" className="sg-b" aria-busy={waits(name) || undefined} onClick={() => press(name)} data-test={`wallet-${name}`}>{waits(name) ? <Spinner /> : <Logo src={icon} s={18} />}{asked(name) ? "Waiting for your wallet" : `Continue with ${name}`}</button>)}</div>
           {a.error ? <Say>{a.error}</Say> : <Hint state={state} />}
-          <p className="sg-more"><Text aria-busy={listing || undefined} run={() => { if (!listing) connect(async () => { const r = await moreWallets(); if (r === "down") more(); return r === "connected"; }); }} data-test="more-wallets">More wallets</Text></p></>}
+          <p className="sg-more"><Text aria-busy={waits("") || undefined} run={() => press("")} data-test="more-wallets">More wallets</Text></p></>}
       <p className="sg-or">or</p>
       <KeyField kind={main ? "" : "y"} go="Open my account" pick="Use key file" run={(s, p) => client.restore(s, p)} />
       <p className="sg-new">New to Zqash? <a className="sg-a k" href={config.site.how}>How it works</a></p>
@@ -107,14 +112,16 @@ export function More({ state, back }: { state: WalletState; back(): void }) {
 /** The same choice inside the account, in its right column. */
 export function WalletList({ state, done }: { state: WalletState; done(): void }) {
   const [own, setOwn] = useState(import.meta.env.VITE_LOGIN !== "privy");
+  const end = (r: Entered) => { if (r === "connected") done(); if (r === "down") setOwn(true); };
   return (
     <div className="wls">
-      {choices(state, own ? undefined : ["Phantom", "Solflare", "Backpack"]).map((w) => w.connect
-        ? <Action key={w.name} kind="s" run={async () => { if (await w.connect!()) done(); }} data-test={`wallet-${w.name}`}><Logo src={w.icon} s={28} />{own ? w.name : `Continue with ${w.name}`}</Action>
-        : <Out key={w.name} className="btn s" href={w.href!}><Logo src={w.icon} s={28} />{w.name}<small>{w.hint}</small></Out>)}
-      {!own && <Action kind="w" run={async () => { const r = await moreWallets(); if (r === "connected") done(); if (r === "down") setOwn(true); }} data-test="more-wallets">More wallets</Action>}
+      {own ? choices(state).map((w) => w.connect
+        ? <Action key={w.name} kind="s" run={async () => { if (await w.connect!()) done(); }} data-test={`wallet-${w.name}`}><Logo src={w.icon} s={28} />{w.name}</Action>
+        : <Out key={w.name} className="btn s" href={w.href!}><Logo src={w.icon} s={28} />{w.name}<small>{w.hint}</small></Out>)
+        : <>{BUTTONS.map(({ name, icon }) => <Action key={name} kind="s" run={async () => end(await enter(name))} data-test={`wallet-${name}`}>{state.step?.name === name && state.step.at !== "open" ? <Spinner /> : <Logo src={icon} s={28} />}Continue with {name}</Action>)}
+          <Action kind="w" run={async () => end(await enter())} data-test="more-wallets">More wallets</Action></>}
       {state.switched && !state.step && <p className="hint" role="status">You switched wallets. Connect the new one.</p>}
-      {state.step && STEP[state.step.at] && <p className="hint" role="status">{STEP[state.step.at]}</p>}
+      {state.step?.at === "connect" && <p className="hint" role="status">Open your wallet and approve the connection.</p>}
     </div>
   );
 }

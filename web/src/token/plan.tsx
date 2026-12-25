@@ -53,16 +53,18 @@ export function Buy({ t, main, onConnect, back }: { t: TermsView; main: MainWall
     const first = setTimeout(load, 300), again = setInterval(load, 10_000);
     return () => ((on = false), clearTimeout(first), clearInterval(again));
   }, [text, error]);
-  const q = quote && quote.for === v ? quote : undefined;
+  // No route yet, usually in the first minutes of the coin: the way to buy it leads to pump.fun instead of a dead button.
+  const q = quote && quote.for === v ? quote : undefined, away = ok && !q && stale;
   return (
     <Panel id="buy" title={`Buy ${token.symbol}`} back={back} foot={<>
-      {main ? <Action kind="y" disabled={!q || !!error} run={async () => { setBought(await client.buy(v!, q!.minOut, main.address)); setText(""); }} data-test="buy">Buy {ok ? `for ${format(v, 1)} SOL` : token.symbol}</Action> : <Action kind="y" run={onConnect}>Connect wallet</Action>}
+      {away ? <Out className="btn y" href={`https://pump.fun/coin/${token.ca}`}>Buy {token.symbol} on pump.fun</Out> : main ? <Action kind="y" disabled={!q || !!error} run={async () => { setBought(await client.buy(v!, q!.minOut, main.address)); setText(""); }} data-test="buy">Buy {ok ? `for ${format(v, 1)} SOL` : token.symbol}</Action> : <Action kind="y" run={onConnect}>Connect wallet</Action>}
       <p className="sub" style={{ justifyContent: "center" }}>{token.symbol}: {short(token.ca)} <Copy text={token.ca} label="Copy address" /></p>
     </>}>
       {bought && <p className="note" role="status">Bought. {t.name && `You're on ${t.name} now.`} <Out href={solscan("tx", bought)}>Open on Solscan</Out></p>}
       <Amount id={1} text={text} set={setText} chips={CHIPS.map((c) => parse(c, 1)!).filter((c) => max === undefined || c <= max)} error={error} hint={have !== undefined ? `In your wallet: ${money(have, 1)}` : "Paid from your main wallet"} />
-      {ok && <div className="rows" style={{ padding: "0 4px" }}>
-        <Row k="You get, about" v={q ? `${count(q.out, token.decimals)} ${token.symbol}` : stale ? "No price right now" : "…"} />
+      {away && <p className="note" role="status">No price here right now. You can buy {token.symbol} on pump.fun.</p>}
+      {ok && !away && <div className="rows" style={{ padding: "0 4px" }}>
+        <Row k="You get, about" v={q ? `${count(q.out, token.decimals)} ${token.symbol}` : "…"} />
         <Row k="At least" v={q ? `${count(q.minOut, token.decimals)} ${token.symbol}` : "…"} />
         {q && q.impactPct >= 1 && <Row k="Your order moves the price by" v={q.impactPct.toFixed(1) + "%"} />}
       </div>}

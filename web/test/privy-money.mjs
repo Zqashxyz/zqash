@@ -8,7 +8,7 @@ import { base58 } from "@scure/base";
 import { chromium } from "playwright-core";
 import { origin } from "./origin.mjs";
 import { ui } from "./ui.mjs";
-import { injectWallet } from "./wallet.mjs";
+import { injectWallet, signIn } from "./wallet.mjs";
 
 const [chrome, userPath, keyFile, width, shots, cut] = process.argv.slice(2), phone = width === "390", t0 = Date.now(), AMOUNT = process.env.ZQASH_TEST_DEPOSIT ?? "0.12";
 mkdirSync(shots, { recursive: true });
@@ -42,7 +42,7 @@ let secret, fresh;
 if (cut !== "out") {
 await tap("go-add");
 await p.getByRole("button", { name: "Connect wallet", exact: true }).locator("visible=true").first().click();
-await tap("wallet-Phantom");
+await signIn(p);
 await p.locator("#amount").waitFor({ timeout: 40_000 });
 assert.ok(await p.evaluate(() => !!localStorage.getItem("privy:token")), "signed in to Privy");
 log("the account is open by its key, the wallet is signed in through Privy");

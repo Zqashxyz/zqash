@@ -26,7 +26,7 @@ const impl: Record<string, (...a: any[]) => unknown> = {
   create: () => never,
   keyFile: () => URL.createObjectURL(new Blob(["{}"])),
   walletSecret: () => "test-key-not-real-test-key-not-real-test-key",
-  buyQuote: (n: bigint) => ({ out: String(((n * 140n) / 42n) * 10n ** 1n), minOut: String((((n * 140n) / 42n) * 99n) / 10n), impactPct: 0 }),
+  buyQuote: (n: bigint) => { if (s.noRoute) throw new Error("try again"); return { out: String(((n * 140n) / 42n) * 10n ** 1n), minOut: String((((n * 140n) / 42n) * 99n) / 10n), impactPct: 0 }; },
 };
 export const client: any = new Proxy({}, { get: (_, k: string) => async (...a: unknown[]) => impl[k]?.(...a) });
 export const sendNow = async () => {};

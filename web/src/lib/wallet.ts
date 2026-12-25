@@ -1,5 +1,5 @@
-// The main wallet of the user. It is always connected through Wallet Standard. With VITE_LOGIN=privy the wallet also signs in to Privy
-// (lib/privy.tsx). When Privy is blocked or silent, the wallet is connected without it: sign-in never stands between people and their money.
+// The main wallet of the user. With VITE_LOGIN=privy every button opens the window of Privy (lib/privy.tsx) and the wallet signs in there.
+// When Privy is blocked or silent, the wallet is connected directly through Wallet Standard: sign-in never stands between people and their money.
 import { getWallets } from "@wallet-standard/app";
 import type { Wallet, WalletAccount } from "@wallet-standard/base";
 import type { StandardConnectFeature, StandardDisconnectFeature, StandardEventsFeature } from "@wallet-standard/features";
@@ -21,8 +21,8 @@ export interface WalletState {
   current: MainWallet | null;
   /** wallets found in the browser */
   found: Usable[];
-  /** Sign-in on its way. connect: the wallet asks to connect, sign: it asks to sign the message, check: Privy checks it, list: the common window is open. */
-  step: { name: string; at: "connect" | "sign" | "check" | "list" } | null;
+  /** Sign-in on its way. load: the window of Privy is on its way, open: it is on the screen, connect: without Privy, the wallet itself asks to connect. `name`: the pressed button, empty for More wallets. */
+  step: { name: string; at: "load" | "open" | "connect" } | null;
   /** The user switched to another account in the wallet: sign in again. */
   switched: boolean;
 }
@@ -46,45 +46,35 @@ export function setCurrent(w: MainWallet | null) {
 
 // ---------- Privy ----------
 // Known at build time: without Privy its code does not get into the build. The release script tells the builds apart by the name of this file, assets/privy-*.js.
-const load = import.meta.env?.VITE_LOGIN === "privy" ? () => import("./privy.tsx").then((m) => m.openPrivy()) : null;
+const sdk = import.meta.env?.VITE_LOGIN === "privy" ? () => import("./privy.tsx") : null;
 let down = false, leaving: Promise<void> = Promise.resolve();
 const within = <T,>(ms: number, p: Promise<T>) => new Promise<T>((ok, no) => { const t = setTimeout(() => no(new Error("no answer")), ms); p.then(ok, no).finally(() => clearTimeout(t)); });
-/** The SDK keeps silent when its address is cut off (a blocker, a network filter). A plain request fails at once, then nobody waits. */
-const reachable = () => new Promise<never>((_, no) => void fetch("https://auth.privy.io/api/v1/apps/" + config.privyAppId, { headers: { "privy-app-id": config.privyAppId }, credentials: "omit" }).catch(no));
+/** The SDK keeps silent when its address is cut off (a blocker, a network filter). A plain request fails at once, then nobody waits. It is made every time: the SDK may be on the page already while its address is gone. */
+async function reachable() {
+  const r = await fetch("https://auth.privy.io/api/v1/apps/" + config.privyAppId, { headers: { "privy-app-id": config.privyAppId }, credentials: "omit" });
+  if (r.status >= 500) throw new Error("status " + r.status);
+}
 /** After the first silence we do not make people wait that long again. */
-const privy = async () => { try { const p = await within(down ? 1500 : 8000, Promise.race([load!(), reachable()])); down = false; return p; } catch (e) { down = true; throw e; } };
+async function privy(first?: string) {
+  try {
+    const [p] = await within(down ? 1500 : 8000, Promise.all([sdk!().then((m) => m.openPrivy(first)), reachable()]));
+    down = false;
+    return p;
+  } catch (e) {
+    down = true;
+    throw e;
+  }
+}
 const direct = (e: unknown) => console.info("Privy is not available, the wallet is connected directly:", e instanceof Error ? e.message : e);
 /** Wallets have no common code for a refusal. 4001 comes from Phantom, Solflare and Backpack. */
-const refused = (e: any) => e?.code === 4001 || /reject|declin|denied|cancel/i.test(String(e?.message ?? e));
+export const refused = (e: any) => e?.code === 4001 || /reject|declin|denied|cancel/i.test(String(e?.message ?? e));
 
-async function signIn(w: Usable, account: WalletAccount, current: () => boolean) {
-  const ask = w.features["solana:signMessage"];
-  if (!ask) return;
-  let p, text, signature;
-  try {
-    await leaving;
-    p = await privy();
-    text = await within(8000, p.message(account.address));
-  } catch (e) { return direct(e); }
-  if (!current()) return;
-  set({ step: { name: w.name, at: "sign" } });
-  try {
-    signature = (await ask.signMessage({ account, message: new TextEncoder().encode(text) }))[0]!.signature;
-  } catch (e) {
-    // A hardware wallet may be unable to sign messages: that is not a refusal.
-    if (refused(e)) throw new AppError("declined");
-    return direct(e);
-  }
-  if (!current()) return;
-  set({ step: { name: w.name, at: "check" } });
-  await within(10_000, p.enter(text, signature, w.name)).catch(direct);
-}
 function wipe() {
   Object.keys(localStorage).filter((k) => k.startsWith("privy:")).forEach((k) => localStorage.removeItem(k));
   document.cookie.split("; ").map((c) => c.split("=")[0]!).filter((k) => k.startsWith("privy-")).forEach((k) => (document.cookie = `${k}=; path=/; max-age=0`));
 }
 async function signOut() {
-  if (!load || !localStorage.getItem("privy:token")) return;
+  if (!sdk || !localStorage.getItem("privy:token")) return;
   await privy().then((p) => within(5000, p.leave())).catch(() => {});
   // Whatever Privy answered, nothing about the session stays in this browser.
   if (!state.current) wipe();
@@ -126,57 +116,91 @@ function use(w: Usable, account: WalletAccount) {
   // The user switched accounts in the wallet itself.
   off = w.features["standard:events"]?.on("change", ({ accounts }) => {
     if (!accounts || accounts[0]?.address === account.address) return;
-    if (accounts[0] && !load) return use(w, accounts[0]);
+    if (accounts[0] && !sdk) return use(w, accounts[0]);
     // Privy knows the previous address: the new one has to sign in by itself.
     void drop();
     if (accounts[0]) set({ switched: true });
   }) ?? off;
 }
-/** true: the wallet is connected. false: another attempt has replaced this one. A refusal is an AppError. */
+/** The window of a wallet can be closed without a word, and then its promise never ends. The page has the focus again: a few seconds more and we stop waiting. */
+const answered = <T,>(p: Promise<T>) => new Promise<T>((ok, no) => {
+  const stop = () => no(new AppError("no-answer")), back = () => void setTimeout(stop, 4000), t = setTimeout(stop, 60_000);
+  addEventListener("focus", back);
+  p.then(ok, no).finally(() => { clearTimeout(t); removeEventListener("focus", back); });
+});
+/** Without Privy. true: the wallet is connected. false: another attempt has replaced this one. A refusal is an AppError. */
 export async function connect(w: Usable) {
   const mine = ++attempt, current = () => mine === attempt;
   set({ step: { name: w.name, at: "connect" } });
-  // Privy loads while the user looks at the window of the wallet.
-  if (load) void load().catch(() => {});
   try {
-    const { accounts } = await w.features["standard:connect"].connect().catch((e) => { throw new AppError(refused(e) ? "declined" : "no-answer"); });
+    const { accounts } = await answered(w.features["standard:connect"].connect().catch((e) => { throw new AppError(refused(e) ? "declined" : "no-answer"); }));
     const a = accounts[0] ?? w.accounts[0];
     if (!a) throw new AppError("no-answer");
-    if (load && current()) await signIn(w, a, current);
     if (!current()) return false;
     use(w, a);
     return true;
+  } catch (e) {
+    if (!current()) return false;
+    throw e;
   } finally {
     if (current()) set({ step: null });
   }
 }
-/** The common window of Privy with every wallet found in the browser. "down": Privy does not answer or there is nothing to choose from, show our own list. */
-export async function moreWallets(): Promise<"connected" | "closed" | "down"> {
-  if (!load || !state.found.length) return "down";
-  const mine = ++attempt, current = () => mine === attempt;
-  set({ step: { name: "", at: "list" } });
-  try {
-    await leaving;
-    let p;
-    try { p = await privy(); } catch (e) { return direct(e), "down"; }
-    const got = await p.pick(), w = got?.wallet as unknown as Usable | undefined, a = w?.accounts.find((x) => x.address === got!.address);
-    if (!w || !a || !current()) return "closed";
-    use(w, a);
-    return "connected";
-  } catch (e) {
-    return direct(e), "down";
-  } finally {
-    if (current()) set({ step: null });
+/** The window of Privy, from the first request to its end. An error: Privy does not answer. */
+async function pick(name: string, current: () => boolean) {
+  await leaving;
+  let p = await privy(name);
+  // A session without a wallet of ours, for example after cleared settings: it has to go first.
+  if (p.inside()) {
+    await within(8000, p.leave());
+    p = await privy(name);
   }
+  if (!current()) return false;
+  const got = await p.pick(() => { if (current()) set({ step: { name, at: "open" } }); });
+  const w = got && state.found.find((x) => x.name === got.wallet), a = w && w.accounts.find((x) => x.address === got.address);
+  if (!a || !current()) {
+    void p.leave().catch(() => {});
+    return false;
+  }
+  // A hardware wallet may be unable to sign messages. That is not a refusal, the wallet itself is connected.
+  if (got.unable) direct("no signature, or it was not taken"), p.close();
+  use(w, a);
+  return true;
+}
+/** closed: the window was closed or another button was pressed. down: Privy does not answer and this wallet is not in the browser, show our own list. */
+export type Entered = "connected" | "closed" | "down";
+/** The button of a wallet, it stands first in the window. Without a name: More wallets. */
+export async function enter(name = ""): Promise<Entered> {
+  const mine = ++attempt, current = () => mine === attempt;
+  if (sdk) {
+    set({ step: { name, at: "load" } });
+    try {
+      return (await pick(name, current)) ? "connected" : "closed";
+    } catch (e) {
+      if (!current()) return "closed";
+      void sdk().then((m) => m.closePrivy()).catch(() => {});
+      if (e instanceof AppError) throw e;
+      direct(e);
+    } finally {
+      if (current()) set({ step: null });
+    }
+  }
+  const k = config.wallets.find((x) => x.name === name), w = k && state.found.find((f) => f.name.startsWith(k.standard!));
+  if (!w) return "down";
+  return (await connect(w)) ? "connected" : "closed";
 }
 /** Quietly connects the wallet of the last visit, without windows and without Privy. */
 async function reconnect(w: Usable) {
   const { accounts } = await w.features["standard:connect"].connect({ silent: true }), a = accounts[0] ?? w.accounts[0];
   if (!a || state.current || state.step) return;
   // Another account is chosen in the wallet now: with Privy it signs in first.
-  if (!load || a.address === localStorage.getItem(ADDRESS)) use(w, a);
+  if (!sdk || a.address === localStorage.getItem(ADDRESS)) use(w, a);
 }
 export function startWallets() {
+  // The window of Privy opens our site inside a wallet app with its own marks in the address. With them it would start by itself there, next to the pressed button.
+  const u = new URL(location.href), marks = [...u.searchParams.keys()].filter((k) => k.startsWith("privy_"));
+  marks.forEach((k) => u.searchParams.delete(k));
+  if (marks.length) history.replaceState(history.state, "", u);
   const api = getWallets(), scan = () => {
     const found = api.get().filter(usable);
     set({ found });
@@ -198,11 +222,11 @@ export interface Choice {
   href?: string;
   hint?: "Open in app" | "Install";
 }
-/** The buttons of the sign-in screen, for example choices(state, ["Phantom", "Solflare", "Backpack"]). Without names: everything found, then what can be installed. */
-export function choices({ found }: WalletState, names?: string[]): Choice[] {
+/** The buttons of the sign-in screen. They look the same whether the wallet is in this browser or not, the window of Privy sorts it out. */
+export const BUTTONS = config.wallets.filter((k) => ["Phantom", "Solflare", "Backpack"].includes(k.name));
+/** Our own list, for the time when Privy does not answer: everything found in the browser, then what can be installed. */
+export function choices({ found }: WalletState): Choice[] {
   const here = (w: Usable): Choice => ({ name: w.name, icon: known(w.name)?.icon ?? w.icon, connect: () => connect(w) });
   const away = (k: WalletApp): Choice => (mobile && k.browse ? { name: k.name, icon: k.icon, href: k.browse(location.origin + "/"), hint: "Open in app" } : { name: k.name, icon: k.icon, href: k.install!, hint: "Install" });
-  const of = (k: WalletApp) => found.find((f) => f.name.startsWith(k.standard!)), list = config.wallets.filter((k) => k.standard);
-  if (names) return names.map((n) => list.find((k) => k.name === n)!).map((k) => { const w = of(k); return w ? here(w) : away(k); });
-  return [...found.map(here), ...list.filter((k) => !of(k)).map(away)];
+  return [...found.map(here), ...config.wallets.filter((k) => k.standard && !found.some((f) => f.name.startsWith(k.standard!))).map(away)];
 }
