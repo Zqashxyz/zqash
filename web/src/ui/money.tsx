@@ -56,7 +56,7 @@ export function AddFunds({ v: view, main, back, onConnect, onStart }: { v: View;
       : <Action kind="y" run={onConnect}>Connect wallet</Action>}>
       <CoinPick label="Add" id={id} sub={have ? <>In your wallet: <V>{money(have[id]!, id)}</V></> : "Paid from your main wallet"} change={(x) => { setId(x); setText(""); }} />
       <Amount id={id} text={text} set={setText} chips={chips} error={error} hint={`From ${money(a.minDeposit, id)}`} fee={[`Fee ${pct(feeBps)}`, money(fee, id, 9)]} />
-      <div className="rows" style={{ padding: "0 4px" }}><Row k="Goes to your account" v={ok ? money(v, id) : "…"} /></div>
+      <div className="rows" style={{ padding: "0 4px" }}><Row k="Goes to your account" v={ok ? money(v, id, 9) : "…"} /></div>
     </Panel>
   );
 }

@@ -38,6 +38,8 @@ export const Row = ({ k, v }: { k: ReactNode; v: ReactNode }) => <div className=
 export const pct = (bps: number) => bps / 100 + "%";
 export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** Width of an amount in its own font size, a little more than the real one. The styles make a long amount smaller by it, so it stays in its card. */
+const ems = (s: string) => [...s].reduce((a, c) => a + (/[.,\s]/.test(c) ? 0.23 : /\d/.test(c) ? 0.6 : 0.62), 0);
 /** An amount: the eye button covers it. With `run` a new value is reached in 250 ms instead of a jump. */
 export function V({ children, run }: { children: string; run?: boolean }) {
   const [shown, show] = useState(children), from = useRef(children);
@@ -48,12 +50,13 @@ export function V({ children, run }: { children: string; run?: boolean }) {
     const t0 = performance.now(), digits = (b.split(" ")[0]!.split(".")[1] ?? "").length;
     let f = requestAnimationFrame(function step(t) {
       const p = Math.min(1, Math.max(0, t - t0) / 250);
-      show(p < 1 ? `${(x + (y - x) * (1 - (1 - p) ** 3)).toFixed(digits)} ${unit}` : b);
+      show(p < 1 ? `${(x + (y - x) * (1 - (1 - p) ** 3)).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${unit}` : b);
       if (p < 1) f = requestAnimationFrame(step);
     });
     return () => cancelAnimationFrame(f);
   }, [children, run]);
-  return <span className="v">{run ? shown : children}</span>;
+  const text = run ? shown : children;
+  return <span className="v" style={{ "--l": ems(text).toFixed(2) } as CSSProperties}>{text}</span>;
 }
 
 /** A button that waits for a promise itself and shows the reason of a failure. */

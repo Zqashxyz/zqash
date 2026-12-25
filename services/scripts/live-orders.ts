@@ -51,13 +51,14 @@ const place = async (name: string, amount: bigint, minOut: bigint) => {
 say(`wallet ${me.address} ${sol(await chain.balance(me.address))}`);
 show();
 for (const o of limits.list(a)) say(`  ${o.state}: ${o.parts.map((p) => `${p.amount} units for at least ${sol(p.minOut)}, got ${p.got === undefined ? "nothing yet" : sol(p.got)} ${p.signature ?? ""}`).join("; ")}`);
-if (step <= 1) await done("deposit", await a.deposit(SOL, 72_000_000n, me.address), me);
-if (step <= 2) await done("fresh wallet", await a.issue(SOL, 42_000_000n));
+if (step <= 1) await done("deposit", await a.deposit(SOL, 52_000_000n, me.address), me);
+if (step <= 2) await done("fresh wallet", await a.issue(SOL, 32_000_000n));
 if (step <= 3) {
   const w = a.wallets.at(-1)!, k = Keypair.fromSecretKey(a.walletKey(w.index).secretKey);
-  await trade("bought the coin on the fresh wallet", k, WSOL, CA, 36_000_000n);
+  await trade("bought the coin on the fresh wallet", k, WSOL, CA, 26_000_000n);
   say("  it holds", String(await held(k.publicKey)), "units and", sol(await chain.balance(w.address)));
 }
+if (process.env.ZQASH_STOP === "3") process.exit(0); // the browser goes on from here: web/test/orders-live.mjs
 if (step <= 4) {
   await done("HIDE the coin", await a.sendBack(a.wallets.at(-1)!.index, [], [CA]));
   await a.tick();

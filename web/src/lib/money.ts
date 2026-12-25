@@ -14,10 +14,12 @@ export function learn(list: Record<number, { symbol: string; decimals: number }>
 }
 export const asset = (id: number): Asset => (config.assets as Record<number, Asset>)[id] ?? others[id] ?? { symbol: "", decimals: 0, minDeposit: 1n, minIssue: 1n, ladder: [] };
 
-/** An amount without extra zeros. Extra digits are dropped, not rounded up: we must not show more than there is. */
-export function format(amount: bigint, id: number | { decimals: number }, digits = 5): string {
+/** An amount without extra zeros. Extra digits are dropped, not rounded up: we must not show more than there is.
+ *  Do not pass fewer digits to save space: next to the full sum it looks as if money is gone. Small amounts of ZEC matter, so it has all its digits.
+ *  From a thousand of any other coin two digits are enough, on every screen alike. */
+export function format(amount: bigint, id: number | { decimals: number }, digits?: number): string {
   const d = (typeof id === "number" ? asset(id) : id).decimals, s = amount.toString().padStart(d + 1, "0");
-  const whole = s.slice(0, s.length - d).replace(/\B(?=(\d{3})+$)/g, ","), part = s.slice(s.length - d).slice(0, digits).replace(/0+$/, "");
+  const whole = s.slice(0, s.length - d).replace(/\B(?=(\d{3})+$)/g, ","), part = s.slice(s.length - d).slice(0, digits ?? (id === 1 ? 5 : id === 2 ? 8 : s.length - d > 3 ? 2 : 5)).replace(/0+$/, "");
   return part ? `${whole}.${part}` : whole;
 }
 export const money = (amount: bigint, id: number, digits?: number) => `${format(amount, id, digits)} ${asset(id).symbol}`;

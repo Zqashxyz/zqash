@@ -82,15 +82,15 @@ function Card({ v, o }: { v: View; o: OrderView }) {
     <div className="in" style={{ padding: "14px 14px 12px" }} data-test="order" data-state={o.state}>
       <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
         <span className="rnd" style={{ background: "var(--soft)", width: 40, height: 40 }} aria-hidden="true">{c.symbol.slice(0, 1).toUpperCase()}</span>
-        <span style={{ marginRight: "auto" }}><b style={{ display: "block", fontWeight: 500, fontSize: 15 }}>Sell <V>{money(o.amount, o.asset, 2)}</V></b><small style={{ color: "var(--mut)", fontSize: 12.5 }}>{open ? left(o.deadline - now) : STATE[o.state as keyof typeof STATE]}</small></span>
+        <span style={{ marginRight: "auto" }}><b style={{ display: "block", fontWeight: 500, fontSize: 15 }}>Sell <V>{money(o.amount, o.asset)}</V></b><small style={{ color: "var(--mut)", fontSize: 12.5 }}>{open ? left(o.deadline - now) : STATE[o.state as keyof typeof STATE]}</small></span>
         {open && (o.cancelling ? <small role="status" style={{ color: "var(--mut)" }} data-test="cancelling">Cancelling…</small> : <Action kind="s" style={{ width: "auto", height: 32, padding: "0 14px", fontSize: 13 }} run={() => client.cancelOrder(o.id)} data-test="cancel-order">Cancel</Action>)}
       </div>
       <div className="rows">{o.parts.map((p, i) => {
         const at = worthOf(v, { decimals: b?.decimals ?? c.decimals, ...(price && { usd: price }) }, p.amount), hit = at >= Number(p.minOut), wait = open && p.got === undefined && v.market !== undefined && v.market.room < p.minOut;
-        return <Row key={i} k={<><V>{money(p.amount, o.asset, 2)}</V> for at least <V>{money(p.minOut, 1)}</V></>} v={p.got !== undefined ? <Out href={solscan("tx", p.signature!)}><V>{`+${money(p.got, 1)}`}</V><Icon n="arrow-up-right" c="xs" /></Out> : !open ? "Not sold" : wait && hit ? <span data-test="waits-room">Waiting for room in the pool</span> : at ? <V>{`${money(neat(at), 1)} now`}</V> : "Waiting"} />;
+        return <Row key={i} k={<><V>{money(p.amount, o.asset)}</V> for at least <V>{money(p.minOut, 1)}</V></>} v={p.got !== undefined ? <Out href={solscan("tx", p.signature!)}><V>{`+${money(p.got, 1)}`}</V><Icon n="arrow-up-right" c="xs" /></Out> : !open ? "Not sold" : wait && hit ? <span data-test="waits-room">Waiting for room in the pool</span> : at ? <V>{`${money(neat(at), 1)} now`}</V> : "Waiting"} />;
       })}</div>
       {open && v.market && o.parts.some((p) => p.got === undefined && p.minOut > v.market!.room) && <p className="hint" data-test="order-no-room">The pool is close to its limit. This order waits until the SOL fits in.</p>}
-      {!open && !!o.back && <p className="hint"><V>{money(o.back, o.asset, 2)}</V> came back to your hidden balance.</p>}
+      {!open && !!o.back && <p className="hint"><V>{money(o.back, o.asset)}</V> came back to your hidden balance.</p>}
     </div>
   );
 }

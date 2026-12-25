@@ -26,7 +26,7 @@ export function Bags({ v, go }: { v: View; go: Go }) {
         <div className="in wcard" key={b.asset} data-test="bag">
           <button type="button" className="main" onClick={() => go.panel({ at: "take", asset: b.asset })} aria-label={`Take out ${b.symbol}`} />
           <span className="rnd" aria-hidden="true">{b.symbol.slice(0, 1).toUpperCase()}</span>
-          <div style={{ minWidth: 0 }}><b><V>{money(b.total, b.asset, 2)}</V></b><small style={{ display: "block" }}>{b.usd !== undefined ? <><V>{sum(b.total, b, b.usd)}</V> at {usd(b.usd)}</> : "No price yet"}</small></div>
+          <div className="bag-n"><b><V>{money(b.total, b.asset)}</V></b><small style={{ display: "block" }}>{b.usd !== undefined ? <><V>{sum(b.total, b, b.usd)}</V> at {usd(b.usd)}</> : "No price yet"}</small></div>
           <div className="r"><small>{short(b.mint)}</small><span style={{ display: "flex", gap: 14, justifyContent: "flex-end", whiteSpace: "nowrap" }}>{__ORDERS__ && ordersOn(v) && b.max > 0n && <button type="button" className="link" onClick={() => go.panel({ at: "order", asset: b.asset })} data-test="set-price">Set price</button>}<button type="button" className="link" onClick={() => go.panel({ at: "take", asset: b.asset })} data-test="take">Take out</button></span></div>
         </div>
       ))}</div>
@@ -56,7 +56,7 @@ export function Take({ v, b, main, back, go, onStart }: { v: View; b: BagView; m
       {signIn && main && <Action kind="y" run={async () => { await client.signIn(main.address); setSignIn(false); }} data-test="sign-in">Sign in with {main.name}</Action>}
     </>}>
       {full ? <p className="note" role="status">{t.wallets === 1 ? "You have an active wallet" : `All ${t.wallets} wallets are in use`}. Send {t.wallets === 1 ? "it" : "one"} back to take this out to a new one.</p> : <Crowd b={b} />}
-      <Amount id={b.asset} text={text} set={setText} chips={[]} max={b.max} error={error} hint={same ? "Same as the amount you hid. A different amount blends in better." : parts ? `You hid it in several parts. Up to ${money(b.max, b.asset, 2)} goes out at once.` : b.usd !== undefined && n ? `About ${sum(n, b, b.usd)}` : undefined} />
+      <Amount id={b.asset} text={text} set={setText} chips={[]} max={b.max} error={error} hint={same ? "Same as the amount you hid. A different amount blends in better." : parts ? `You hid it in several parts. Up to ${money(b.max, b.asset)} goes out at once.` : b.usd !== undefined && n ? `About ${sum(n, b, b.usd)}` : undefined} />
       {poor ? <p className="error" role="alert" data-test="no-gas">You need {money(GAS + fee, 1)} in your balance for this: it pays for selling the coin and for the network. The coin stays hidden until then.</p>
         : <div className="rows" style={{ padding: "0 4px" }}><Row k="SOL on the new wallet, for selling" v={money(GAS, 1)} /><Row k="Network fee, same for everyone" v={fee === undefined ? "…" : money(fee, 1)} /><Row k="Coin" v={<Out href={solscan("account", b.mint)}>{short(b.mint)}<Icon n="arrow-up-right" c="xs" /></Out>} /></div>}
       <Timing now={now} set={setNow} later={["In 10 to 60 minutes", "Random time, harder to match"]} />
@@ -88,7 +88,7 @@ export function CoinChoice({ coins: { list, hide, flip } }: { coins: ReturnType<
         return (
           <div className="in pick" key={c.mint} data-test="coin-choice" data-on={on}>
             <span className="rnd" style={{ background: "var(--soft)" }} aria-hidden="true">{c.symbol.slice(0, 1).toUpperCase()}</span>
-            <span><b><V>{`${format(c.amount, c, 2)} ${c.symbol}`}</V></b><small>{c.plain ? `${on ? "Goes in unsold" : "Stays on this wallet"}${c.open ? "" : ", coins aren’t taken in right now"}, ${short(c.mint)}` : "Can’t be hidden: its maker can still freeze, print or tax it"}</small></span>
+            <span><b><V>{`${format(c.amount, c)} ${c.symbol}`}</V></b><small>{c.plain ? `${on ? "Goes in unsold" : "Stays on this wallet"}${c.open ? "" : ", coins aren’t taken in right now"}, ${short(c.mint)}` : "Can’t be hidden: its maker can still freeze, print or tax it"}</small></span>
             {c.plain && c.open && <button type="button" className="pill" aria-pressed={on} onClick={() => flip(c.mint)} aria-label={`${on ? "Leave" : "Hide"} ${c.symbol}`}>{on ? "Leave" : "Hide"}</button>}
           </div>
         );

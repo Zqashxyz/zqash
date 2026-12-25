@@ -52,7 +52,7 @@ function Small({ v }: { v: View }) {
   return (
     <div className="pair en o4" style={n(1)}>
       <section className="card"><h2>Out trading</h2><p><span className="fig" data-test="out"><V run>{out.count ? money(out.total, 1) : "Nothing"}</V></span><span className="bdg">{out.count} active</span></p></section>
-      <section className="card"><h2>Came back</h2><p><span className="fig" data-test="came-back"><V run>{back.count ? money(back.total, 1, 3) : "Nothing"}</V></span><span className="bdg t">{back.count} {back.count === 1 ? "time" : "times"}</span></p></section>
+      <section className="card"><h2>Came back</h2><p><span className="fig" data-test="came-back"><V run>{back.count ? money(back.total, 1) : "Nothing"}</V></span><span className="bdg t">{back.count} {back.count === 1 ? "time" : "times"}</span></p></section>
     </div>
   );
 }
@@ -67,10 +67,10 @@ function Week({ v, covered }: { v: View; covered: boolean }) {
         {menu.open && <div className="pop" style={{ width: 160 }}>{["This week", "Last week"].map((t, i) => <button key={t} type="button" className="pi" aria-current={ago === i} onClick={() => { setAgo(i); pick(undefined); menu.set(false); }}>{t}</button>)}</div>}
       </div></div>
       <div className="wk">
-        <div><p className="fig" data-test="week"><V run>{total ? money(total, 1, 2) : "Nothing"}</V></p><p className="d"><Icon n="calendar-days" c="xs" />{day >= 0 ? <>{DAYS[day]}, <V>{money(d[day]!, 1)}</V></> : "No wallets came back"}</p></div>
+        <div><p className="fig" data-test="week"><V run>{total ? money(total, 1) : "Nothing"}</V></p><p className="d"><Icon n="calendar-days" c="xs" />{day >= 0 ? <>{DAYS[day]}, <V>{money(d[day]!, 1)}</V></> : "No wallets came back"}</p></div>
         <div className="bars" role="group" aria-label="Sent back by day" key={ago}>{d.map((x, i) => (
           <button key={i} type="button" className="bar" style={{ "--h": covered || !top ? 0 : Number((x * 1000n) / top) / 1000 } as React.CSSProperties} disabled={!x} aria-pressed={i === day} onClick={() => pick(i)} aria-label={`${DAYS[i]}, ${x ? (covered ? "hidden" : money(x, 1)) : "nothing"}`}>
-            <i style={{ "--i": i } as React.CSSProperties} />{x ? <em><V>{format(x, 1, 3)}</V></em> : null}<span>{DAYS[i]![0]}</span>
+            <i style={{ "--i": i } as React.CSSProperties} />{x ? <em><V>{format(x, 1)}</V></em> : null}<span>{DAYS[i]![0]}</span>
           </button>
         ))}</div>
       </div>

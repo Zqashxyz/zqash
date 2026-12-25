@@ -17,6 +17,13 @@ test("amounts: parsing and display", () => {
   assert.equal(format(999_999_999n, 1), "0.99999");
   assert.equal(format(0n, 1), "0");
   assert.equal(format(10_000_000_000n, 1), "10");
+  assert.equal(format(98_700_000n, 1), "0.0987");
+  assert.equal(format(1_842_117n, 2), "0.01842117");
+  const coin = { decimals: 6 };
+  assert.equal(format(98_700n, coin), "0.0987");
+  assert.equal(format(999_999_999n, coin), "999.99999");
+  assert.equal(format(1_234_567_899_999n, coin), "1,234,567.89");
+  assert.equal(format(1_234_567_899_999n, coin, 9), "1,234,567.899999");
 });
 test("a good amount: fits, does not repeat the deposit, not below the minimum", () => {
   const fee = S("0.001");

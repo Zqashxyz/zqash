@@ -19,7 +19,7 @@ const opened = Date.now() / 1000;
 export function HistRow({ h, wide }: { h: HistoryView; wide?: boolean }) {
   const [name, icon] = TYPE[h.type], plus = h.type === "deposit" || h.type === "return" || h.type === "refund" || h.type === "drop" || (BAGS && h.type === "hide") || (ORDERS && (h.type === "sold" || h.type === "unsold"));
   const wallet = h.address && h.walletIndex !== undefined ? `Wallet ${short(h.address)}` : "", from = wallet || (h.type === "convert" ? "" : h.type === "withdraw" && h.address ? `To ${short(h.address)}` : h.type === "deposit" ? "Main wallet" : "");
-  const sub = ORDERS && h.type === "sold" ? `${money(h.amount, h.asset, 2)} sold` : h.type === "convert" && h.amountOut ? `Came as ${money(h.amountOut, 1)}` : wallet || when(h.time);
+  const sub = ORDERS && h.type === "sold" ? `${money(h.amount, h.asset)} sold` : h.type === "convert" && h.amountOut ? `Came as ${money(h.amountOut, 1)}` : wallet || when(h.time);
   return (
     <Out className={`row ${h.time > opened ? "new" : ""}`} href={solscan("tx", h.signature)}>
       <Rnd n={icon} />

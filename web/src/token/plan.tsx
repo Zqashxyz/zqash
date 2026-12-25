@@ -57,7 +57,7 @@ export function Buy({ t, main, onConnect, back }: { t: TermsView; main: MainWall
   const q = quote && quote.for === v ? quote : undefined, away = ok && !q && stale;
   return (
     <Panel id="buy" title={`Buy ${token.symbol}`} back={back} foot={<>
-      {away ? <Out className="btn y" href={`https://pump.fun/coin/${token.ca}`}>Buy {token.symbol} on pump.fun</Out> : main ? <Action kind="y" disabled={!q || !!error} run={async () => { setBought(await client.buy(v!, q!.minOut, main.address)); setText(""); }} data-test="buy">Buy {ok ? `for ${format(v, 1)} SOL` : token.symbol}</Action> : <Action kind="y" run={onConnect}>Connect wallet</Action>}
+      {away ? <Out className="btn y" href={`https://pump.fun/coin/${token.ca}`}>Buy {token.symbol} on pump.fun</Out> : main ? <Action kind="y" disabled={!q || !!error} run={async () => { setBought(await client.buy(v!, q!.minOut, main.address)); setText(""); }} data-test="buy">Buy {ok ? `for ${format(v, 1, 9)} SOL` : token.symbol}</Action> : <Action kind="y" run={onConnect}>Connect wallet</Action>}
       <p className="sub" style={{ justifyContent: "center" }}>{token.symbol}: {short(token.ca)} <Copy text={token.ca} label="Copy address" /></p>
     </>}>
       {bought && <p className="note" role="status">Bought. {t.name && `You're on ${t.name} now.`} <Out href={solscan("tx", bought)}>Open on Solscan</Out></p>}

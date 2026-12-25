@@ -243,6 +243,13 @@ img.lg{flex:none;border-radius:28%;outline:1px solid rgb(27 26 26/.1);outline-of
 /* tall window: taller wallet rows */
 @media (min-width:1280px) and (min-height:1400px){.wcard{height:96px}}
 
+/* ---------- a long amount gets smaller and stays in its card, the usual ones keep their size ---------- */
+.sum,.pair p,.bar,.wk>div:first-child{container-type:inline-size}.wk>div:first-child{flex:1 1 0;min-width:0;margin-right:6px}
+.sum .v,.pair .v,.wk .v{font-size:min(1em,calc((100cqi - var(--off,0px))/var(--l)/var(--wide,1)))}.sum .v,.pair .v,.wk .fig .v{vertical-align:top}
+.sum{--off:44px}.pair p{--off:72px}.wk p.d{--off:86px;--wide:1.09;white-space:nowrap}.bar{--off:-6px;--wide:1.09}.bar em{white-space:nowrap}
+@media (max-width:1500px){.pair p{--off:0px}}
+
+.wcard>div.bag-n{flex:1 1 0;min-width:0;width:auto;container-type:inline-size;--wide:1.09}.bag-n b .v{font-size:min(1em,calc(100cqi/var(--l)/var(--wide)))}.bag-n~.r{min-width:0!important;white-space:nowrap}
 /* ---------- wider than 1440: margin 32 ---------- */
 @media (min-width:1441px){:root{--pad:32px}}
 @media (min-width:1280px) and (max-width:1500px){.pair .bdg{position:absolute;right:14px;top:16px}}
@@ -253,7 +260,7 @@ img.lg{flex:none;border-radius:28%;outline:1px solid rgb(27 26 26/.1);outline-of
   .list.hist{min-height:250px;contain:size}.lw{contain:size;padding-bottom:0}.guide li{container:step/size}.week{container:week/size}
   .past{display:block}
   @container step (min-height:300px){.guide .ex{display:flex}}
-  @container week (min-height:205px){.wk{flex:1;flex-direction:column;align-items:stretch;gap:18px;margin-top:14px}.bars{flex:1;height:auto;margin:0;gap:8px}.bar{flex:1;width:auto;height:100%;padding:0}.bar i{width:100%;height:calc(32px + (100% - 54px)*var(--h));border-radius:12px}.bar em{display:block;position:absolute;left:0;right:0;bottom:calc(36px + (100% - 54px)*var(--h));font-style:normal;font-size:11px;line-height:14px;text-align:center;color:var(--mut)}}
+  @container week (min-height:205px){.wk>div:first-child{flex:none;margin:0}.wk{flex:1;flex-direction:column;align-items:stretch;gap:18px;margin-top:14px}.bars{flex:1;height:auto;margin:0;gap:8px}.bar{flex:1;width:auto;height:100%;padding:0}.bar i{width:100%;height:calc(32px + (100% - 54px)*var(--h));border-radius:12px}.bar em{display:block;position:absolute;left:0;right:0;bottom:calc(36px + (100% - 54px)*var(--h));font-style:normal;font-size:11px;line-height:14px;text-align:center;color:var(--mut)}}
 }
 
 /* ---------- 1800 and wider: Home in three columns, History takes two ---------- */

@@ -1,5 +1,5 @@
 // Every screen of the app as data. Amounts agree with each other: the balance follows from the history. Addresses and signatures are real ones from devnet.
-import { parse } from "../../src/lib/money.ts";
+import { learn, parse } from "../../src/lib/money.ts";
 import type { Nav } from "../../src/lib/nav.ts";
 import type { HistoryView, OpView, Problem, View, WalletView } from "../../src/protocol.ts";
 
@@ -87,6 +87,24 @@ const drops = (on: "on" | "off", main = true): Make => () => {
   }
   return { view: v, main, nav: { page: "drops" }, drops: on };
 };
+/** Returns of this week that are not round: the same sum stands in several places of Home and must look the same. */
+const back = (list: string[], before?: string): Make => home({}, (v) => {
+  const kept = v.history.filter((h) => h.type !== "return"), old = v.history.find((h) => h.type === "return")!;
+  v.history = [...list.map((a, i) => ({ ...old, amount: S(a), time: at(24 - i, 9, 26), walletIndex: 4 + i, address: W[4 + i]!, signature: TX.return.slice(0, -1) + (i + 1) })), ...(before ? [{ ...old, amount: S(before), time: at(15, 9, 26), walletIndex: 10, address: W[10]! }] : []), ...kept];
+  v.wallets = v.wallets.filter((w) => w.state !== "returned" || w.index < 4 + list.length);
+  const total = list.reduce((a, x) => a + S(x), 0n);
+  v.balance[1] = { total, available: total };
+});
+/** Hidden coins: amounts that are not round, one of them small. */
+const COINS = { 300: { symbol: "ZQASH", decimals: 6 }, 301: { symbol: "TINY", decimals: 6 } };
+const bags = (nav: Partial<Nav> = {}, acts: State["acts"] = []): Make => home(nav, (v) => {
+  learn(COINS);
+  const bag = (asset: 300 | 301, amount: bigint, usd: number) => ({ asset, ...COINS[asset], name: COINS[asset].symbol, mint: W[9]!, total: amount, available: amount, max: amount, usd, deposits: 9, mine: 1, others: 8 });
+  Object.assign(v, { bags: [bag(300, 1_234_567_891_234n, 0.0042), bag(301, 98_700n, 912)], takeFee: S("0.001"), orderFee: S("0.0011"), orderMin: S("0.05"), solUsd: 190, market: { open: true, room: S("40") } });
+  if (__ORDERS__) Object.assign(v, { orders: [{ id: "o1", asset: 300, amount: 1_234_567_891_234n, deadline: now() + 400_000, time: now() - 900, state: "open", cancelling: false, parts: [{ amount: 617_283_945_617n, minOut: S("12.3456"), got: S("12.45671"), signature: TX.issue }, { amount: 617_283_945_617n, minOut: S("23.4567") }] }] });
+  v.terms!.flags = ["bags", "orders"];
+  v.history.unshift({ ...v.history[0]!, type: "hide" as never, asset: 300, amount: 1_234_567_891_234n, time: at(24, 20, 1) }, { ...v.history[0]!, type: "hide" as never, asset: 301, amount: 98_700n, time: at(24, 20, 0) });
+}, { acts });
 const AMOUNT = "#amount", ZEC = '[data-test="coin"]', KEY = '[data-test="key-text"]', PHANTOM: [string] = ['[data-test="wallet-Phantom"]'], OPEN: [string] = ['[data-test="key-submit"]'], SAVE: [string] = ['[data-test="save-key"]'], FILE: [string, string] = ['[data-test="key-input"]', "zqash-account-key.json"];
 
 export const states: Record<string, Make> = {
@@ -95,7 +113,7 @@ export const states: Record<string, Make> = {
   start: start(), wait: start({ wallet: "hang", acts: [PHANTOM] }), connected: start({}, true), making: start({ acts: [['[data-test="create"]']] }, true), error: start({ wallet: "deny", acts: [PHANTOM] }), "no-wallet": start({ wallets: ["Phantom", "Solflare"] }), more: start({ wallets: ["Phantom", "Solflare"], acts: [['[data-test="more-wallets"]']] }),
   "key-wrong": start({ key: "not-a-key", acts: [[KEY, "hello"], OPEN] }), "key-damaged": start({ key: "damaged", acts: [[KEY, "zq1q8f3m"], OPEN] }), "key-password": start({ key: "password-needed", acts: [FILE] }), "key-password-wrong": start({ key: "password-needed", acts: [FILE, ['[data-test="key-password"]', "qwerty"], OPEN] }),
   "save-1": saving([]), "save-password": saving([['[data-test="add-password"]']]), "save-2": saving([SAVE]), "save-2-paste": saving([SAVE, ['[data-test="key-paste"]']]), "save-2-wrong": saving([SAVE, FILE]), ready: () => ({ view: empty(), main: true, nav: { page: "home", start: "ready" } }), boot: start({ boot: "never" }), blocked: start({ boot: "fail" }),
-  home: home(), "home-new": () => ({ view: empty(), main: true, nav: { page: "home" } }), "home-hidden": home({}, undefined, { acts: [[".eyeb"]] }), "home-loading": () => ({ view: { ...empty(), synced: false }, main: true, nav: { page: "home" } }), "home-offline": home({}, (v) => void (v.online = false)),
+  "home-bags": bags(), "bag-take": bags({ panel: { at: "take", asset: 300 } as never }, [[AMOUNT, "9999999"]]), "bag-order": bags({ panel: { at: "order", asset: 300 } as never }), home: home(), "home-small": back(["0.0987"]), "home-mid": back(["12.3456"]), "home-long": back(["1234.5678"]), "home-longest": back(["1234.56789", "1034.56789", "2234.12345"], "0.0987"), "home-new": () => ({ view: empty(), main: true, nav: { page: "home" } }), "home-hidden": home({}, undefined, { acts: [[".eyeb"]] }), "home-loading": () => ({ view: { ...empty(), synced: false }, main: true, nav: { page: "home" } }), "home-offline": home({}, (v) => void (v.online = false)),
   add: home({ panel: { at: "add" } }, undefined, { acts: [[AMOUNT, "2"]] }), "add-error": home({ panel: { at: "add" } }, undefined, { acts: [[AMOUNT, "40"]] }), "add-connect": home({ panel: { at: "add" } }, undefined, { main: false, acts: [[AMOUNT, "1"]] }),
   "issue-zec": home({ panel: { at: "issue" } }, undefined, { acts: [[ZEC], [AMOUNT, "0.5"]] }), "issue-error": home({ panel: { at: "issue" } }, undefined, { acts: [[AMOUNT, "25"]] }), "issue-min": home({ panel: { at: "issue" } }, undefined, { acts: [[AMOUNT, "0.01"]] }),
   "issue-same": home({ panel: { at: "issue" } }, (v) => void (v.balance[1] = { total: S("14"), available: S("13.999") }), { acts: [[AMOUNT, "12"]] }), "add-closed": home({ panel: { at: "add" } }, (v) => void (v.terms!.paused = true)), "issue-limit": home({ panel: { at: "issue" } }, (v) => void (v.terms!.wallets = 4)), "issue-signin": home({ panel: { at: "issue" } }, undefined, { acts: [['[data-test="timing"]'], ['[data-test="issue"]']] }),

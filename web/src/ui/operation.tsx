@@ -34,7 +34,7 @@ const Path = ({ from, to, id }: { from: ReactNode; to: ReactNode; id: number }) 
 const Mine = ({ main, s }: { main: MainWallet | null; s: number }) => (main?.icon ? <Logo src={main.icon} s={s} /> : <Icon n="wallet" />);
 
 /** Coins that go back together with the SOL. */
-const Coins = ({ op }: { op: OpView }) => <div className="rows">{op.coins!.map((c) => <Row key={c.mint} k={__BAGS__ ? (c.done ? "Hidden" : "Hiding") : ""} v={<V>{c.amount ? `${format(c.amount, c, 2)} ${c.symbol}` : c.symbol}</V>} />)}</div>;
+const Coins = ({ op }: { op: OpView }) => <div className="rows">{op.coins!.map((c) => <Row key={c.mint} k={__BAGS__ ? (c.done ? "Hidden" : "Hiding") : ""} v={<V>{c.amount ? `${format(c.amount, c)} ${c.symbol}` : c.symbol}</V>} />)}</div>;
 /** The part of the random delay that is left. The whole one runs from the moment the request was made. */
 function Ring({ op }: { op: OpView }) {
   const left = Math.max(0, op.notBefore - useNow()), all = Math.max(1, op.notBefore - op.createdAt), on = Math.min(40, Math.max(1, Math.round((left / all) * 40)));
@@ -155,7 +155,7 @@ export function Reveal({ w, op, home, open }: { w: WalletView | undefined; op: O
     }, 35);
     return () => clearInterval(i);
   }, [me, all]);
-  const done = !!me && checked >= all, amount = op.gas ? money(op.amount, op.asset, 2) : money(op.amountOut ?? op.amount, 1), cells = Math.min(24, all || 12), gas = op.gas ? ` and ${money(op.gas, 1)}` : "";
+  const done = !!me && checked >= all, amount = op.gas ? money(op.amount, op.asset) : money(op.amountOut ?? op.amount, 1), cells = Math.min(24, all || 12), gas = op.gas ? ` and ${money(op.gas, 1)}` : "";
   const verdict = t?.found ? "Your main wallet is in this history." : <>Your main wallet: <b>not found</b></>;
   return (
     <div className="veil" role="dialog" aria-modal="true" aria-labelledby="h-r"><section className="rev" data-test="reveal">

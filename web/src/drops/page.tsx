@@ -28,9 +28,9 @@ export function Drops({ v, main, go }: { v: View; main: MainWallet | null; go: G
     <div className="two dr">
       <section className="card keyc en" aria-labelledby="h-dr">
         <div className="hd"><h1 id="h-dr">Drops</h1><Hidden /></div>
-        {mine.length ? <div className="dr-sum"><p className="mut">Received so far</p><p className="fig" data-test="drops-total"><V>{money(total, 2, 8)}</V></p></div>
+        {mine.length ? <div className="dr-sum"><p className="mut">Received so far</p><p className="fig" data-test="drops-total"><V>{money(total, 2)}</V></p></div>
           : <p className="lead">Hold ${symbol}, and we send ZEC straight to your hidden balance. No staking, nothing is locked.</p>}
-        {me?.connected ? <div className="in pick" data-test="drops-on"><Rnd n="check" /><span><b>{short(main!.address)} is connected</b><small>{me.saved ? <>Saved up for you: <V>{money(me.saved, 2, 8)}</V></> : `Since ${when(me.since ?? 0)}`}</small></span></div>
+        {me?.connected ? <div className="in pick" data-test="drops-on"><Rnd n="check" /><span><b>{short(main!.address)} is connected</b><small>{me.saved ? <>Saved up for you: <V>{money(me.saved, 2)}</V></> : `Since ${when(me.since ?? 0)}`}</small></span></div>
           : <ol className="how"><li>Connect the wallet that holds ${symbol}</li><li>Sign a message once. It’s free and moves no money</li><li>ZEC shows up here when we send a drop</li></ol>}
         {me?.connected ? <p className="hint">Your share follows your average balance between drops, so keep at least ${d!.minHoldUsd} of ${symbol} there. A small share is saved up until it’s worth sending.</p>
           : <p className="hint">You need at least ${d?.minHoldUsd ?? 20} of ${symbol} in that wallet. {mine.length > 0 && "Already connected on another device? Sign again to see it here."}</p>}
@@ -53,8 +53,8 @@ export function Drops({ v, main, go }: { v: View; main: MainWallet | null; go: G
         <section className="card list en" style={n(2)} aria-labelledby="h-dp">
           <div className="hd"><h2 id="h-dp">All drops</h2>{d && <Out className="link q" href={solscan("account", d.treasury)}>Drops wallet<Icon n="arrow-up-right" c="xs" /></Out>}</div>
           {d ? <>
-            <div className="rows" style={{ margin: "6px 12px 0" }}>{(d.received > 0n || !d.receivedZec) && <Row k="SOL received for drops" v={money(d.received, 1)} />}{d.receivedZec > 0n && <Row k="ZEC received for drops" v={money(d.receivedZec, 2, 8)} />}<Row k="ZEC sent to holders" v={money(d.distributed, 2, 8)} /><Row k="Payouts" v={d.payouts} /></div>
-            {d.income.length + d.sent.length > 0 && <div className="scr dr-tx" tabIndex={0} aria-label="Transactions of all drops">{[...d.income.map((x) => ({ at: x.at, sig: x.sig, text: x.asset === 2 ? "ZEC in" : "SOL in", sum: x.asset === 2 ? money(x.amount, 2, 8) : money(x.amount, 1) })), ...d.sent.map((x) => ({ at: x.at, sig: x.sig, text: "ZEC out", sum: money(x.amount, 2, 8) }))].sort((a, b) => b.at - a.at).slice(0, 40).map((x) => (
+            <div className="rows" style={{ margin: "6px 12px 0" }}>{(d.received > 0n || !d.receivedZec) && <Row k="SOL received for drops" v={money(d.received, 1)} />}{d.receivedZec > 0n && <Row k="ZEC received for drops" v={money(d.receivedZec, 2)} />}<Row k="ZEC sent to holders" v={money(d.distributed, 2)} /><Row k="Payouts" v={d.payouts} /></div>
+            {d.income.length + d.sent.length > 0 && <div className="scr dr-tx" tabIndex={0} aria-label="Transactions of all drops">{[...d.income.map((x) => ({ at: x.at, sig: x.sig, text: x.asset === 2 ? "ZEC in" : "SOL in", sum: money(x.amount, x.asset) })), ...d.sent.map((x) => ({ at: x.at, sig: x.sig, text: "ZEC out", sum: money(x.amount, 2) }))].sort((a, b) => b.at - a.at).slice(0, 40).map((x) => (
               <Out className="row" key={x.sig + x.text} href={solscan("tx", x.sig)}><span className="c1"><b>{x.text}</b><small>{when(x.at)}</small></span><span className="r">{x.sum}</span><Icon n="external-link" c="s" /></Out>
             ))}</div>}
           </> : <p className="day">{down ? "No answer yet, trying again." : "Loading…"}</p>}
