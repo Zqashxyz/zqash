@@ -7,7 +7,7 @@ import type { AccountKey, Scope } from "./keys.ts";
 export const SOL = 1;
 export const ZEC = 2;
 
-export const NoteKind = { change: 0, deposit: 1, refund: 2, proceeds: 3, transfer: 4 } as const;
+export const NoteKind = { change: 0, deposit: 1, refund: 2, proceeds: 3, transfer: 4, drop: 5 } as const;
 export const CT_LEN = 72;
 const AAD = utf8("zqash/note/v1");
 

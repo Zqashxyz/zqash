@@ -19,7 +19,7 @@ export interface PoolFile {
 }
 /** 110+ bits. The mainnet program (scripts/build-program.sh mainnet) accepts no other sets. */
 export const MAINNET_PARAMS = 3;
-const MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
+export const MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d";
 
 export function poolConfig(p: PoolFile): PoolConfig {
   if ((p.cluster === "mainnet" || p.genesis === MAINNET_GENESIS) && p.params !== MAINNET_PARAMS) throw new Error(`pool.json: on mainnet only set ${MAINNET_PARAMS} is allowed, got ${p.params}`);

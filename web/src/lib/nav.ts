@@ -1,5 +1,5 @@
 /** Where the user is. Lives in the browser history state and never in the page address: sign-in and the browser history would see it there. */
-export type Page = "home" | "wallets" | "history" | "key" | "tiers";
+export type Page = "home" | "wallets" | "history" | "key" | "tiers" | "drops";
 export type PanelAt = { at: "add" | "issue" | "withdraw" | "pick" | "connect" } | { at: "confirm"; index: number } | { at: "op"; id: string };
 export interface Nav {
   page: Page;

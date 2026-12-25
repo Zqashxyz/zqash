@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { askToPersist } from "../../packages/account/src/browser.ts";
 import { AppError, client, finishNow, getView, subscribe } from "./client.ts";
 import type { Problem, View } from "./protocol.ts";
+import { DROPS, FLAG } from "./drops/types.ts";
 import type { Go, Nav } from "./lib/nav.ts";
 import { isEmpty, isLoading, liveOps } from "./lib/stats.ts";
 import { onWallet, startWallets, walletState, type WalletState } from "./lib/wallet.ts";
@@ -19,8 +20,12 @@ import "./start.css";
 const Tiers = lazy(() => import("./token/plan.tsx").then((m) => ({ default: m.Tiers })));
 const Buy = lazy(() => import("./token/plan.tsx").then((m) => ({ default: m.Buy })));
 
+const Drops = __DROPS__ ? lazy(() => import("./drops/page.tsx").then((m) => ({ default: m.Drops }))) : null;
+/** Built in and turned on in the admin panel. */
+const dropsOn = (v: View | null) => __DROPS__ && !!v?.terms?.token && v.terms.flags.includes(FLAG);
+
 const HOME: Nav = { page: "home" };
-const TITLES = { home: "Home", wallets: "Wallets", history: "History", key: "Account key", tiers: "Tiers" };
+const TITLES = { home: "Home", wallets: "Wallets", history: "History", key: "Account key", tiers: "Tiers", drops: DROPS ? "Drops" : "" };
 
 function App() {
   const v = useSyncExternalStore(subscribe, getView), main = useSyncExternalStore(onWallet, walletState), phone = usePhone();
@@ -144,7 +149,7 @@ function App() {
         <Inside v={v} main={main} nav={nav} phone={phone} go={go} covered={covered} cover={() => (setCovered(!covered), say(covered ? "Amounts shown" : "Amounts hidden"))} light={setLit} panel={panel} show={show} onDeposit={(id) => { go.op(id); void sign(id); }}
               operation={op && <Operation key={op.id} op={refused?.id === op.id && !op.problem ? { ...op, problem: refused.problem } : op} v={v} main={main.current} signing={signing === op.id} sign={sign} go={go} />} />
       </div>
-      {phone && <Tabs page={nav.page} go={go} inert={!!ready || sheet} />}
+      {phone && <Tabs page={nav.page} drops={dropsOn(v)} go={go} inert={!!ready || sheet} />}
       <Over>{ready && <Reveal key={ready.id} op={ready} w={v!.wallets.find((x) => x.index === ready.walletIndex)} home={() => (void client.seen(ready.id), go.close())} open={() => (void client.seen(ready.id), show({ page: "wallets", sel: ready.walletIndex!, det: true }))} />}</Over>
     </>
   );
@@ -166,13 +171,14 @@ interface InsideProps {
 }
 /** The open account: the page on the left and one card for actions on the right. */
 function Inside({ v, main: { current: main, ...state }, nav, panel, phone, go, covered, cover, light, show, onDeposit, operation }: InsideProps) {
-  const max = { 1: useMax(1, v), 2: useMax(2, v) }, t = v.terms, page = nav.page === "tiers" && !t?.token ? "home" : nav.page, wallet = panel?.at === "confirm" ? v.wallets.find((w) => w.index === panel.index) : undefined;
+  const max = { 1: useMax(1, v), 2: useMax(2, v) }, t = v.terms, page = (nav.page === "tiers" && !t?.token) || (nav.page === "drops" && !dropsOn(v)) ? "home" : nav.page, wallet = panel?.at === "confirm" ? v.wallets.find((w) => w.index === panel.index) : undefined;
   function left() {
     switch (page) {
       case "wallets": return <Wallets v={v} go={go} sel={nav.sel} det={nav.det} phone={phone} back={() => show({ page: "wallets" })} />;
       case "history": return <History v={v} go={go} />;
       case "key": return <Key sure={!!nav.sure} ask={(sure) => show({ page: "key", sure }, true)} />;
       case "tiers": return <Suspense><Tiers t={t!} main={main} />{phone && <div style={{ marginTop: 12 }}><Buy t={t!} main={main} onConnect={go.connect} /></div>}</Suspense>;
+      case "drops": return Drops && <Suspense><Drops v={v} main={main} go={go} /></Suspense>;
       default: return <Home v={v} go={go} max={max} covered={covered} cover={cover} />;
     }
   }
@@ -193,7 +199,7 @@ function Inside({ v, main: { current: main, ...state }, nav, panel, phone, go, c
   }
   return (
     <>
-      {!phone && <Rail page={page} tiers={!!t?.token} go={go} />}
+      {!phone && <Rail page={page} tiers={!!t?.token} drops={dropsOn(v)} go={go} />}
       <main id="left" tabIndex={-1} inert={phone && !!panel}>{left()}</main>
       {(!phone || panel) && <aside id="right" aria-label="Actions">{right()}{!phone && <AccountCard v={v} main={main} go={go} light={light} />}</aside>}
     </>

@@ -1,5 +1,6 @@
 export * from "./account.ts";
 export * from "./codec.ts";
+export * from "./drops.ts";
 export * from "./events.ts";
 export * from "./keys.ts";
 export * from "./ledger.ts";

@@ -39,6 +39,7 @@ tr:last-child td { border-bottom: 0; }
 td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td input { min-width: 84px; }
 .mono { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.whole { white-space: nowrap; }
 .bad { color: var(--bad); }
 .ok { color: var(--ok); }
 .list { display: grid; gap: 8px; }

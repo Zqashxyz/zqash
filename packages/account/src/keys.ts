@@ -45,6 +45,8 @@ export class AccountKey {
     return { sk: this.#field("note/sk", s, n), rho: this.#field("note/rho", s, n) };
   }
   noteCipherKey = (s: Scope) => this.#derive("note/cipher", 32, s.cluster, s.pool);
+  /** One spending secret and one cipher key for everything others send here (drops.ts). */
+  dropKeys = (s: Scope) => ({ sk: this.#field("drop/sk", s, 0n), cipher: this.#derive("drop/cipher", 32, s.cluster, s.pool) });
   /** Ticket secrets (tickets.ts): the same on any device with this key. */
   ticketSecret = (s: Scope, purpose: "nonce" | "blind", id: string, length: number) => this.#derive("ticket/" + purpose, length, s.cluster, s.pool, utf8(id));
   storageKey = (s: Scope) => this.#derive("storage", 32, s.cluster, s.pool);

@@ -19,7 +19,7 @@ interface JupSwap {
 }
 const TRUSTED = new Set([JUPITER_PROGRAM, ASSOCIATED_TOKEN_PROGRAM_ID, TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID].map(String));
 /** We sign the Jupiter answer with our own key: only the swap and token accounts are let through. */
-const ix = (i: JupIx, filler: PublicKey) => {
+export const trustedIx = (i: JupIx, filler: PublicKey) => {
   if (!TRUSTED.has(i.programId) || i.accounts.some((a) => a.isSigner && a.pubkey !== filler.toBase58())) throw new SwapError("untrusted", "Jupiter sent a foreign instruction " + i.programId);
   return new TransactionInstruction({
     programId: new PublicKey(i.programId),
@@ -53,12 +53,12 @@ export async function jupiterSwap(o: FillOrder, filler: PublicKey, keep: bigint,
   q.slippageBps = Math.min(SLIPPAGE, Number(((out - need) * 10_000n) / out));
   q.otherAmountThreshold = String((out * BigInt(10_000 - q.slippageBps)) / 10_000n);
   const j = await jupiter<JupSwap>("/swap-instructions", opt, { quoteResponse: q, userPublicKey: filler.toBase58(), wrapAndUnwrapSol: true });
-  const setup = j.setupInstructions.map((i) => ix(i, filler));
+  const setup = j.setupInstructions.map((i) => trustedIx(i, filler));
   // wSOL is created and closed inside the swap, its rent comes back by itself.
   const lasting = (i: TransactionInstruction) => i.programId.equals(ASSOCIATED_TOKEN_PROGRAM_ID) && !i.keys[3]!.pubkey.equals(SOL_MINT);
   return {
     before: setup.filter(lasting),
-    instructions: [...setup.filter((i) => !lasting(i)), ...[j.swapInstruction, ...(j.cleanupInstruction ? [j.cleanupInstruction] : [])].map((i) => ix(i, filler))],
+    instructions: [...setup.filter((i) => !lasting(i)), ...[j.swapInstruction, ...(j.cleanupInstruction ? [j.cleanupInstruction] : [])].map((i) => trustedIx(i, filler))],
     tables: j.addressLookupTableAddresses,
     units: j.computeUnitLimit || 1_400_000,
   };

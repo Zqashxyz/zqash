@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { HttpFeed } from "../../client/index.ts";
 import { env, loadChain, loadPool, dataDir } from "../../src/config.ts";
@@ -27,18 +27,27 @@ async function gas(address: string, line: bigint) {
   const free = await chain.balance(address);
   return free >= line ? { free, locked: 0n, deposits: 0 } : relayerGas(chain, pool.programId, address, line, { limitMs: 20_000 });
 }
+/** Only from a service that is alive: an old file must not raise an alarm for ever. */
+function dropsAlert(): string | undefined {
+  try {
+    const s = JSON.parse(readFileSync(join(process.env.ZQASH_DROPS_DIR!, "state.json"), "utf8"));
+    return s.alert && unix() - s.at < 600 ? s.alert : undefined;
+  } catch {
+    return undefined;
+  }
+}
 async function facts(): Promise<Facts> {
-  const s = settings(), balance = (a?: string) => (a ? chain.balance(a).catch(none) : undefined);
+  const s = settings(), drops = dropsAlert(), balance = (a?: string) => (a ? chain.balance(a).catch(none) : undefined);
   const [p, i, r, f, priceError] = await Promise.all([
     health().catch(() => null), feed.index().catch(() => null), relayer().then((a) => gas(a, relayerLine(s))).catch(none), balance(process.env.ZQASH_FILLER_ADDRESS),
     s.token.ca ? desk.price(s).then(none, errorText) : undefined,
   ]);
-  return { now: unix(), settings: s, beats: watch.beats(), expected: env("ZQASH_WATCH", "tiers").split(","), pool: p, feedRoot: i && BigInt(i.rootSeq), balances: { ...(r !== undefined && { relayer: r }), ...(f !== undefined && { filler: f }) }, ...(priceError && { priceError }) };
+  return { now: unix(), settings: s, beats: watch.beats(), expected: env("ZQASH_WATCH", "tiers").split(","), pool: p, feedRoot: i && BigInt(i.rootSeq), balances: { ...(r !== undefined && { relayer: r }), ...(f !== undefined && { filler: f }) }, ...(priceError && { priceError }), ...(drops && { dropsAlert: drops }) };
 }
 const passwordPath = env("ZQASH_ADMIN_PASSWORD_FILE");
 if (!existsSync(passwordPath)) log("admin", "no password set: node password.mjs <file>, sign-in is closed");
 adminServer({
-  auth: new Auth(passwordPath), journal: new Journal(join(own, "journal.jsonl")), watch, settings, settingsPath, flags: FLAGS, controlPath: join(backgroundDir, "control.json"), ledgerPath: join(backgroundDir, "ledger.json"),
+  auth: new Auth(passwordPath), journal: new Journal(join(own, "journal.jsonl")), watch, settings, settingsPath, flags: FLAGS, controlPath: join(backgroundDir, "control.json"), ledgerPath: join(backgroundDir, "ledger.json"), dropsDir: process.env.ZQASH_DROPS_DIR,
   chain, pool, cluster: file.cluster, health, events, facts, desk, feeSigner: async () => String((await get(tiers + "/v1/config")).feeSigner),
   pageDir: env("ZQASH_ADMIN_PAGE", new URL("../page", import.meta.url).pathname), behindProxy: process.env.ZQASH_BEHIND_PROXY === "1", secure: process.env.ZQASH_INSECURE_COOKIE !== "1",
 }).listen(Number(env("ZQASH_ADMIN_PORT", "8731")), "127.0.0.1");

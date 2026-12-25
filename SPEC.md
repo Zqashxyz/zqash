@@ -249,3 +249,14 @@ A log line `Program data: <base64>`. The leading 4 bytes are `"ZQ1" || number`. 
 3. Transact does everything in one transaction: checks that the `nf` are free, verifies the proof, creates the `nf`, adds 2 leaves, pays, closes the buffer. If any part fails, nothing has changed.
 
 A new attempt with another relayer needs a new proof: the relayer is bound by it. The old one becomes useless afterwards, because the `nf` are the same.
+
+## 12. Drops: money sent by somebody else
+
+A deposit does not ask who owns the note, so the program has no part in this section.
+
+- `sk_d = field("drop/sk", cluster, pool, 0)`, `cipher_d = derive("drop/cipher", 32, cluster, pool)`: one pair per account, separate from the keys of its other notes.
+- Address: `"zqd1" + base58(owner_d (32) | cipher_d (32) | checksum (4))`, `owner_d = Owner(sk_d)`, `checksum = SHA-256("zqash-drop-address/1" | cluster | pool | owner_d | cipher_d)[0..4]`.
+- The sender picks a random `number` (u64). `rho = HKDF-SHA256(ikm = cipher_d, salt = "zqash/drop/v1", info = "rho" | u64le(number), 64)`: 8 u64le words mod P. `partial = Compress(owner_d, rho)`.
+- `ct` is the usual note (section 4) under `cipher_d`, kind 5, the same `number`.
+- The account tries `cipher_d` on deposits it cannot open with its own key, takes the amount from the event and compares the commitment. Several drops share `sk_d`; the spent mark depends on the place in the tree, so they do not burn each other.
+- The sender knows `owner_d`, `rho` and the place. Spending and the spent mark need `sk_d`: the sender cannot spend and cannot see when the note is spent.

@@ -2,7 +2,7 @@ import type { Problem } from "../protocol.ts";
 
 const known = new Set<string>([
   "backup-first", "insufficient", "too-small", "not-cancellable", "no-wallet", "wrong-key", "nothing-to-return", "busy", "bad-address",
-  "not-a-key", "damaged", "newer-version", "password-needed", "wrong-password", "declined", "has-account", "retrying", "wallet-limit", "no-ticket", "tickets-elsewhere",
+  "not-a-key", "damaged", "newer-version", "password-needed", "wrong-password", "declined", "has-account", "retrying", "wallet-limit", "no-ticket", "tickets-elsewhere", "drops-holding", "drops-excluded",
 ]);
 /** The internal error text into a reason the user understands. */
 export function problemOf(text: string): Problem {

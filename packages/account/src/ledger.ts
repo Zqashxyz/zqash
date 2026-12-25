@@ -1,8 +1,10 @@
 import { base58 } from "@scure/base";
 import { ZERO, digestBytes, equal, hex, type Digest } from "./bytes.ts";
-import type { PoolEvent, SeenEvent, TransactEvent } from "./events.ts";
+import { dropRho } from "./drops.ts";
+import type { DepositEvent, PoolEvent, SeenEvent, TransactEvent } from "./events.ts";
 import type { AccountKey, Scope } from "./keys.ts";
-import { SOL, commitment, decryptNote, deriveNote, nullifier, type NotePlain } from "./note.ts";
+import { NoteKind, SOL, commitment, decryptNote, deriveNote, nullifier, ownerOf, type NotePlain } from "./note.ts";
+import { compress } from "./poseidon2.ts";
 import { Action } from "./statement.ts";
 import { readTicketId } from "./tickets.ts";
 import { Tree } from "./tree.ts";
@@ -14,6 +16,8 @@ export interface OwnNote {
   index: number;
   nf: string;
   spent: boolean;
+  /** Sent by somebody else to the drop address: its secrets are derived in another way. */
+  drop?: true;
 }
 export interface IssuedWallet {
   index: number;
@@ -24,7 +28,7 @@ export interface IssuedWallet {
   ticket?: string;
 }
 export interface HistoryItem {
-  type: "deposit" | "return" | "issue" | "withdraw" | "convert" | "internal";
+  type: "deposit" | "return" | "issue" | "withdraw" | "convert" | "internal" | "drop";
   asset: number;
   amount: bigint;
   fee: bigint;
@@ -40,6 +44,8 @@ export interface HistoryItem {
 export interface Ledger {
   /** how many pool events are processed */
   cursor: number;
+  /** The same number, written only by code that knows about drops. Different: an older tab has read on without seeing them, and everything is read again. */
+  dropCursor?: number;
   leaves: number;
   rootSeq: bigint;
   notes: OwnNote[];
@@ -47,7 +53,7 @@ export interface Ledger {
   history: HistoryItem[];
   orders: Record<string, { asset: number; refund: NotePlain | null; out: NotePlain | null }>;
 }
-export const emptyLedger = (): Ledger => ({ cursor: 0, leaves: 0, rootSeq: 0n, notes: [], wallets: [], history: [], orders: {} });
+export const emptyLedger = (): Ledger => ({ cursor: 0, dropCursor: 0, leaves: 0, rootSeq: 0n, notes: [], wallets: [], history: [], orders: {} });
 export class SyncError extends Error {}
 
 /** What an event means for the account. Operations use it to see that their step went through. */
@@ -61,10 +67,13 @@ export class Scanner {
   readonly #key: AccountKey;
   readonly #scope: Scope;
   readonly #cipher: Uint8Array;
+  readonly #drop: { sk: Digest; cipher: Uint8Array; owner: Digest };
   constructor(key: AccountKey, scope: Scope) {
     this.#key = key;
     this.#scope = scope;
     this.#cipher = key.noteCipherKey(scope);
+    const d = key.dropKeys(scope);
+    this.#drop = { ...d, owner: ownerOf(d.sk) };
   }
 
   /** Applies events in order. The root is compared after each one: incomplete or altered data does not pass. */
@@ -75,7 +84,7 @@ export class Scanner {
       if (!equal(e.pool, this.#scope.pool)) throw new SyncError("event of another pool");
       this.#leaves(l, tree, e);
       this.#read(l, s, facts);
-      l.cursor++;
+      l.dropCursor = ++l.cursor;
     }
     return facts;
   }
@@ -97,13 +106,20 @@ export class Scanner {
     if (amount > 0n) l.notes.push({ number: n.number, asset, amount, index, nf: hex(digestBytes(nullifier(d.sk, index))), spent: false });
     return true;
   }
+  #addDrop(l: Ledger, s: SeenEvent, e: DepositEvent) {
+    const n = decryptNote(this.#drop.cipher, e.ct);
+    if (n?.kind !== NoteKind.drop || !e.amount) return;
+    if (String(commitment(compress(this.#drop.owner, dropRho(this.#drop.cipher, n.number)), e.asset, e.amount)) !== String(e.cm)) return;
+    l.notes.push({ number: n.number, asset: e.asset, amount: e.amount, index: e.index, nf: hex(digestBytes(nullifier(this.#drop.sk, e.index))), spent: false, drop: true });
+    l.history.push({ type: "drop", asset: e.asset, amount: e.amount, fee: e.fee, address: base58.encode(e.depositor), signature: s.signature, time: s.time });
+  }
   #open = (ct: Uint8Array) => decryptNote(this.#cipher, ct);
 
   #read(l: Ledger, s: SeenEvent, facts: Fact[]) {
     const e = s.event, meta = { signature: s.signature, time: s.time };
     if (e.type === "deposit") {
       const n = this.#open(e.ct);
-      if (!this.#add(l, n, e.asset, e.amount, e.index, e.cm)) return;
+      if (!this.#add(l, n, e.asset, e.amount, e.index, e.cm)) return this.#addDrop(l, s, e);
       const address = base58.encode(e.depositor), w = l.wallets.find((x) => x.address === address);
       l.history.push({ type: w ? "return" : "deposit", asset: e.asset, amount: e.amount, fee: e.fee, address, ...(w && { walletIndex: w.index }), ...meta });
       facts.push({ type: "deposited", number: n!.number, amount: e.amount, signature: s.signature });

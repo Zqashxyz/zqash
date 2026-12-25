@@ -7,6 +7,7 @@ import { DeviceVault, IdbStore, openDb, tabLock } from "../../../packages/accoun
 import { HttpFeed, HttpQuotes, HttpRelay, Rpc, RpcChain, poolConfig, wasmProver } from "../../../services/client/index.ts";
 import wasmUrl from "../../../crates/wasm/js/zqash_prover.wasm?url";
 import { config } from "../config.ts";
+import { DropsDesk } from "../drops/worker.ts";
 import { Terms } from "../token/worker.ts";
 import type { Commands, FromWorker, HistoryView, OpView, Step, ToWorker, View, WalletView } from "../protocol.ts";
 import { problemOf } from "./problem.ts";
@@ -43,6 +44,7 @@ const balances = new Map<string, bigint>();
 async function open(k: AccountKey, restored: boolean) {
   const a = await Account.open({ key: k, pool, store, ports: { feed: new HttpFeed(feed), prover, relay, chain, quotes, discount: terms.tiers }, lock: tabLock, depositFeeBps: file.depositFeeBps }, restored);
   await terms.open(k, a, pool, store, tabLock);
+  await drops?.open(k, a, pool, store);
   key = k;
   account = a;
   push();
@@ -65,6 +67,7 @@ async function askPage(m: (n: number) => FromWorker): Promise<Uint8Array> {
 }
 const askTx = (from: string, tx: Uint8Array) => askPage((sign) => ({ sign, tx, from }));
 const terms = new Terms({ chain, relay: config.relay, signTx: askTx, signMessage: (from, message) => askPage((signMessage) => ({ signMessage, message, from })) });
+const drops = __DROPS__ ? new DropsDesk((from, message) => askPage((signMessage) => ({ signMessage, message, from }))) : null;
 const mainWallet = (address: string): MainWallet => ({
   address,
   async sign(tx) {
@@ -225,6 +228,9 @@ const commands: Impl = {
     await terms.prepare(wallet);
     push();
   },
+  drops: async (wallet) => drops!.view(wallet),
+  dropsJoin: async (wallet) => drops!.join(wallet),
+  dropsLeave: async (wallet) => drops!.leave(wallet),
   buyQuote: (lamports) => terms.tiers.quote(lamports),
   async buy(lamports, minOut, wallet) {
     const signature = await terms.buy(lamports, minOut, wallet);
@@ -275,6 +281,7 @@ const commands: Impl = {
     if (!need().a.backedUp) throw new Error("backup-first");
     key = account = null;
     terms.close();
+    drops?.close();
     await vault.forget();
     balances.clear();
     seen.clear();

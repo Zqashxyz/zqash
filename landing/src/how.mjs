@@ -1,5 +1,7 @@
 // How it works: the only copy of this page, app.zqash.xyz/how-it-works redirects here.
 // Facts: README.md, SPEC.md, docs/core-report.md. When a number changes in the program or the services, change it here in the same commit.
+/** ZQASH_DROPS=0: the page without the section about drops. */
+const DROPS = process.env.ZQASH_DROPS !== '0';
 const now = { bits: 111, quantum: 55, capSol: '50 SOL', capZec: '4 ZEC', maxSol: '5 SOL', maxZec: '0.4 ZEC', depositFee: '0.2%', maxDepositFee: '1%', gasSol: '0.001 SOL', gasZec: '0.00025 ZEC', delay: '2 to 10 minutes', tickets: '30 days' };
 
 export default ({ A, ck, arrow, app, token }) => {
@@ -12,7 +14,7 @@ export default ({ A, ck, arrow, app, token }) => {
     ['Tickets that count active wallets', 'A curve. A forged one can’t move money', 0], ['Connection between your browser and our site', 'Ordinary HTTPS', 0]
   ].map(([a, b, y]) => `<tr><th scope="row">${a}</th><td>${b}</td><td><span class="yn${y ? ' y' : ''}">${y ? ck(12) + 'Yes' : 'No'}</span></td></tr>`).join('')}</tbody></table></div>`;
   const seen = `<div class="seen"><div><h3>Anyone can see</h3><ul><li>That your wallet sent money to the pool, how much and when</li><li>That the pool paid a new address, how much and when</li><li>Every trade the fresh wallet makes</li><li>That the fresh wallet paid the pool back, how much and when</li><li>The total held by the pool</li></ul></div><div class="dk"><h3>Not on the chain</h3><ul><li>Your balance inside the account</li><li>Which deposit paid for which fresh wallet</li><li>Whose balance the money came back to</li><li>The change left after a withdrawal</li><li>The list of your fresh wallets</li></ul></div></div>`;
-  const toc = [['hide', 'Hide'], ['quantum', 'Quantum'], ['trade', 'Trade'], ['public', 'What is public'], ['key', 'Your key'], ['relayer', 'Relayer'], ['limits', 'Limits']];
+  const toc = [['hide', 'Hide'], ['quantum', 'Quantum'], ['trade', 'Trade'], ['public', 'What is public'], ['key', 'Your key'], ['relayer', 'Relayer'], ...(DROPS ? [['drops', 'Drops']] : []), ['limits', 'Limits']];
   return `<main id="main"><section class="wrap doc-top"><h1>How it works</h1><p class="lg">What Zqash hides, what the proof covers, what stays public, and where the limits are. All of it, in one place.</p><nav class="toc" aria-label="On this page">${toc.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</nav></section>
 <div class="wrap docs">
 ${sec('hide', A.eyeoff(), 'Hide like Zcash.', 'The pool keeps shielded notes, not account balances.', [
@@ -49,6 +51,14 @@ ${sec('relayer', A.envelope(), 'The relayer.', 'It sends your transaction and pa
     ['What it keeps', 'After sending, it erases the request. The spent mark and the result stay for a day, then they are erased too.'],
     ['One request at a time', 'If others are ahead of you, the app shows your place and a rough wait. Until your request is sent, the money stays in your hidden balance.'],
     ['If it refuses or is down', 'Your money stays in your account. The program accepts valid proofs from any relayer. This app works with ours.']])}
+${DROPS ? sec('drops', A.envelope(), 'Drops.', 'Hold $ZQASH, and we send ZEC to your hidden balance. There is no staking and nothing is locked.', [
+    ['Where the money comes from', 'We put ZEC or SOL into one public wallet by hand, when we decide to. SOL is swapped into ZEC first, and the ZEC is sent out. There is no schedule and no promised amount, and we can change or stop drops at any time.'],
+    ['How to join', 'Sign one message with the wallet that holds $ZQASH. It moves no money and gives us no access to the wallet. The message names your drop address, which can only receive.'],
+    ['How shares are counted', 'We look at the balances of connected wallets several times a day, at random moments, and take the average since the last drop. Your share is your part of all connected averages. You need at least $20 of $ZQASH on average. Our own wallets and the creator’s don’t take part.'],
+    ['Small shares', 'Each payout costs a network fee, and taking ZEC out costs you 0.00025 ZEC. A share that is too small to be worth sending is saved up for a later drop.'],
+    ['What we know', 'Which wallet is connected to which drop address, and how much is saved up for it. When a payout is final, we erase the record of who it was for. If you connect two wallets to one account, we can see that they share it.'],
+    ['What we can’t see', 'Where the money goes next. A drop address lets us send, but not spend or notice that you spent. When you use the money, it leaves the pool like anyone else’s.'],
+    ['What anyone can see', 'Every payout and its amount are on the chain, without your address. Token balances are public too, so somebody can compare the sizes and guess which payout was yours. If you then withdraw exactly the same amount, that withdrawal can be matched as well. Use a different amount and give it time.']]) : ''}
 ${sec('limits', A.lock(), 'Limits.', 'What you should know before you put money in.', [
     ['No external audit yet', 'We test the program against forged proofs, repeated withdrawals and changed amounts, and it rejects them. It has not been checked by an outside firm, and there was no independent security review. A mistake in the program could cost you the money in the pool, so add only what you can afford to lose.'],
     ['The pool has a limit', `${now.capSol} and ${now.capZec} in total, written in the program’s own account. The app takes up to ${now.maxSol} or ${now.maxZec} at a time. We’ll raise the limit only after an external audit.`],

@@ -11,7 +11,8 @@ import { Action, Cat, Copy, Hidden, Icon, Out, Row, Spinner, V, XMark, calm, pct
 import { opText } from "./rows.tsx";
 
 const NAV: [Page, IconName, string][] = [["home", "house", "Home"], ["wallets", "wallet", "Wallets"], ["history", "history", "History"], ["key", "key-round", "Account key"]];
-const TEST: Partial<Record<Page, string>> = { key: "account-key", tiers: "tier" };
+const DROP: (typeof NAV)[number] = ["drops", "droplet", "Drops"];
+const TEST: Partial<Record<Page, string>> = { key: "account-key", tiers: "tier", drops: "drops" };
 const net = config.pool.cluster === "mainnet" ? "" : config.pool.cluster[0]!.toUpperCase() + config.pool.cluster.slice(1);
 const solid = (i: IconName, on: boolean) => (on ? `${i}!` : i) as IconName;
 
@@ -59,8 +60,8 @@ export function Header({ v, main, phone, go, inert }: HeaderProps) {
     </header>
   );
 }
-export function Rail({ page, tiers, go }: { page: Page; tiers: boolean; go: Go }) {
-  const items = tiers ? [...NAV, ["tiers", "layers", "Tiers"] as (typeof NAV)[number]] : NAV;
+export function Rail({ page, tiers, drops, go }: { page: Page; tiers: boolean; drops: boolean; go: Go }) {
+  const items = [...NAV, ...(drops ? [DROP] : []), ...(tiers ? [["tiers", "layers", "Tiers"] as (typeof NAV)[number]] : [])];
   return (
     <nav id="rail" aria-label="Main"><div className="rin">
       {items.map(([p, i, name]) => <button key={p} type="button" className="rnd h rb" onClick={() => go.page(p)} aria-label={name} data-tip={name} aria-current={p === page ? "page" : undefined} data-test={TEST[p]}><Icon n={solid(i, p === page)} /></button>)}
@@ -70,8 +71,8 @@ export function Rail({ page, tiers, go }: { page: Page; tiers: boolean; go: Go }
     </div></nav>
   );
 }
-export const Tabs = ({ page, go, inert }: { page: Page; go: Go; inert: boolean }) => (
-  <nav id="tabs" aria-label="Main" inert={inert}>{NAV.map(([p, i, name]) => <button key={p} type="button" onClick={() => go.page(p)} aria-current={p === page ? "page" : undefined} data-test={TEST[p]}><Icon n={solid(i, p === page)} />{name}</button>)}</nav>
+export const Tabs = ({ page, drops, go, inert }: { page: Page; drops: boolean; go: Go; inert: boolean }) => (
+  <nav id="tabs" aria-label="Main" inert={inert}>{(drops ? [...NAV.slice(0, 3), DROP, ...NAV.slice(3)] : NAV).map(([p, i, name]) => <button key={p} type="button" onClick={() => go.page(p)} aria-current={p === page ? "page" : undefined} data-test={TEST[p]}><Icon n={solid(i, p === page)} />{name}</button>)}</nav>
 );
 export function AccountCard({ v, main, go, light }: { v: View; main: MainWallet | null; go: Go; light(on: boolean): void }) {
   // The terms service may be silent: then there is no limit to show, only the wallets themselves.

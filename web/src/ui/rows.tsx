@@ -1,5 +1,6 @@
 // Rows of the lists: history, an operation in progress, a wallet.
 import { solscan } from "../config.ts";
+import { DROPS } from "../drops/types.ts";
 import { money, short } from "../lib/money.ts";
 import type { Go } from "../lib/nav.ts";
 import { lastReturn, returning, waiting, worth } from "../lib/stats.ts";
@@ -7,14 +8,14 @@ import type { HistoryView, OpView, View, WalletView } from "../protocol.ts";
 import type { IconName } from "./icons.ts";
 import { Icon, Left, Out, Rnd, Spinner, V } from "./parts.tsx";
 
-export const TYPE: Record<HistoryView["type"], [string, IconName]> = { deposit: ["Added", "arrow-down-to-line"], return: ["Sent back", "undo-2"], issue: ["Fresh wallet", "wallet"], withdraw: ["Withdrawn", "arrow-up-from-line"], convert: ["Swapped", "arrow-left-right"], refund: ["Returned to account", "rotate-ccw"] };
+export const TYPE: Record<HistoryView["type"], [string, IconName]> = { deposit: ["Added", "arrow-down-to-line"], return: ["Sent back", "undo-2"], issue: ["Fresh wallet", "wallet"], withdraw: ["Withdrawn", "arrow-up-from-line"], convert: ["Swapped", "arrow-left-right"], refund: ["Returned to account", "rotate-ccw"], drop: [DROPS ? "Drop" : "Added", DROPS ? "droplet" : "arrow-down-to-line"] };
 export const opText = (o: OpView) =>
   o.kind === "deposit" ? (o.step === "wallet" ? "Waiting for your wallet" : "Adding funds") : o.kind === "return" ? "Sending it back" : o.kind === "withdraw" ? "Withdrawing" : o.step === "scheduled" ? "Fresh wallet on its way" : o.step === "done" ? "Your wallet is ready" : "Getting a fresh wallet";
 export const when = (t: number) => (t ? new Date(t * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "");
 const opened = Date.now() / 1000;
 
 export function HistRow({ h, wide }: { h: HistoryView; wide?: boolean }) {
-  const [name, icon] = TYPE[h.type], plus = h.type === "deposit" || h.type === "return" || h.type === "refund";
+  const [name, icon] = TYPE[h.type], plus = h.type === "deposit" || h.type === "return" || h.type === "refund" || h.type === "drop";
   const wallet = h.address && h.walletIndex !== undefined ? `Wallet ${short(h.address)}` : "", from = wallet || (h.type === "convert" ? "" : h.type === "withdraw" && h.address ? `To ${short(h.address)}` : h.type === "deposit" ? "Main wallet" : "");
   const sub = h.type === "convert" && h.amountOut ? `Came as ${money(h.amountOut, 1)}` : wallet || when(h.time);
   return (

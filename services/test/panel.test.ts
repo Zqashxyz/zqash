@@ -1,6 +1,6 @@
 // Tiers and the admin panel over HTTP: beta without traces of the token, tier by balance, tickets only for your own wallet, limited sign-in, journal, alerts, numbers.
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -92,7 +92,7 @@ const control = join(dir, "control.json"), ledger = join(dir, "ledger.json");
 writeFileSync(ledger, JSON.stringify({ signatures: ["bg-sig"], wallets: [pub(20).toBase58()], ops: 1, heldSol: 1, feesTodaySol: 0, opsToday: 1, pending: 0, nextAt: 0, enabled: true }));
 const events: SeenEvent[] = [];
 const admin = adminServer({
-  auth: new Auth(join(dir, "password.json")), journal: new Journal(join(dir, "journal.jsonl")), watch, settings, settingsPath, flags: ["demo"], controlPath: control, ledgerPath: ledger, chain, pool, cluster: "devnet", health: () => poolHealth(chain, pool), events: async () => events,
+  auth: new Auth(join(dir, "password.json")), journal: new Journal(join(dir, "journal.jsonl")), watch, settings, settingsPath, flags: ["demo"], controlPath: control, ledgerPath: ledger, dropsDir: join(dir, "drops"), chain, pool, cluster: "devnet", health: () => poolHealth(chain, pool), events: async () => events,
   facts: async () => ({}) as Facts, desk, feeSigner: async () => signer.publicKey.toBase58(), pageDir: join(dir, "nopage"), behindProxy: true, secure: true,
 }).listen(0, "127.0.0.1");
 await new Promise((r) => admin.once("listening", r));
@@ -356,4 +356,18 @@ test("a crowd of holders: the balance is read directly, the search nodes limit i
   assert.equal(await d.balance(CA, b), 700n, "the nodes refuse to search, the tier is in place");
   assert.equal(await d.balance(CA, c), 0n);
   searchDown = false;
+});
+test("drops in the panel: only the dry run on the screen can be approved, bad numbers are refused, the journal knows", async () => {
+  const path = join(dir, "drops", "state.json");
+  session = (await post("login", { password: "correct horse battery" })).cookie.split(";")[0]!;
+  mkdirSync(join(dir, "drops"), { recursive: true });
+  writeFileSync(path, JSON.stringify({ plan: { id: "aaaa" } }));
+  assert.equal((await post("drops", { running: true })).code, 401);
+  assert.equal((await signed("drops", { approve: "bbbb" })).code, 409);
+  assert.equal((await signed("drops", { dailySol: -1 })).code, 400);
+  const ok = await signed("drops", { approve: "aaaa", running: true, foreign: 1 });
+  assert.deepEqual([ok.code, ok.body.control.approve, ok.body.control.running, ok.body.control.foreign], [200, "aaaa", true, undefined]);
+  writeFileSync(path, JSON.stringify({ plan: null }));
+  assert.equal((await signed("drops", { running: false })).body.control.running, false, "stop works whatever the dry run is");
+  assert.match(readFileSync(join(dir, "journal.jsonl"), "utf8"), /"drops"/);
 });

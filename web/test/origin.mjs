@@ -1,5 +1,6 @@
 // The local build under its real address https://app.zqash.xyz, in any browser: Privy answers only to its list of domains.
 // A small proxy: the app's address goes to the local build (with the CSP from deploy/app.caddy), its /api to the real service, everything else passes through.
+// With `stand` everything, /api included, goes to that local address instead (test/stand.mjs).
 // It also writes down every host, workers included, and can cut a host off.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -10,11 +11,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "./server.mjs";
 
-export async function origin(host = "app.zqash.xyz") {
-  const files = `http://127.0.0.1:${(await serve()).address().port}`, dir = mkdtempSync(join(tmpdir(), "zqcert-")), hosts = new Map(), blocked = new Set(), api = [];
+export async function origin(host = "app.zqash.xyz", stand) {
+  const files = stand ?? `http://127.0.0.1:${(await serve()).address().port}`, dir = mkdtempSync(join(tmpdir(), "zqcert-")), hosts = new Map(), blocked = new Set(), api = [];
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=" + host, "-addext", "subjectAltName=DNS:" + host, "-keyout", join(dir, "k"), "-out", join(dir, "c")], { stdio: "ignore" });
   const site = https.createServer({ key: readFileSync(join(dir, "k")), cert: readFileSync(join(dir, "c")) }, async (q, r) => {
-    const real = q.url.startsWith("/api/"), parts = [];
+    const real = !stand && q.url.startsWith("/api/"), parts = [];
     for await (const b of q) parts.push(b);
     try {
       const a = await fetch((real ? "https://" + host : files) + q.url, { method: q.method, headers: Object.fromEntries(["content-type", "authorization"].filter((h) => q.headers[h]).map((h) => [h, q.headers[h]])), ...(parts.length && { body: Buffer.concat(parts) }) });

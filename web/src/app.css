@@ -323,5 +323,7 @@ img.lg{flex:none;border-radius:28%;outline:1px solid rgb(27 26 26/.1);outline-of
 .btn[aria-busy=true]{cursor:progress}
 #over.bye .veil{opacity:0;transition:opacity 140ms ease;pointer-events:none}
 .pan .hint span+span{margin-top:4px}
+/* Drops */
+.dr-sum{display:grid;gap:4px}.dr-sum .fig{font-size:34px;line-height:40px}.dr .how{margin:0}.dr .colm>.list:last-child{flex:0 1 auto;height:auto;max-height:none}.dr-tx{margin-top:4px;height:186px;flex:none}.dr .keyc .art{min-height:0}@media (max-width:819px){.dr .keyc .art{display:none}.dr-tx{height:auto}.dr-tx .row:nth-child(n+9){display:none}}
 /* The window of Privy: our font. */
 #privy-modal-content,#privy-modal-content h3{font-family:var(--font)!important}

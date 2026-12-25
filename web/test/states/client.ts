@@ -26,6 +26,10 @@ const impl: Record<string, (...a: any[]) => unknown> = {
   create: () => never,
   keyFile: () => URL.createObjectURL(new Blob(["{}"])),
   walletSecret: () => "test-key-not-real-test-key-not-real-test-key",
+  drops: () => {
+    const now = Math.floor(Date.now() / 1000), sig = "2F1U5XX2aTAP3Bq4ishGDhGwXZoGxhvvvNgoQBnfCfmb4EaGGWuTz8ZidQ9m9uDf16bAKZGiktCkwapxMHHrtcv", on = s.drops === "on";
+    return { treasury: "GMrYbnDeNhmFsvK1DsWjVkk8FhnNwTFXYwZUPLCVrFk", minHoldUsd: 20, received: on ? S("2.4") : 0n, receivedZec: on ? 25_000_000n : 0n, distributed: on ? 41_220_318n : 0n, payouts: on ? 57 : 0, income: on ? [{ at: now - 90_000, asset: 1, amount: S("2.4"), sig: sig + "a" }, { at: now - 250_000, asset: 2, amount: 25_000_000n, sig: sig + "b" }] : [], sent: on ? [1842117n, 933_020n, 2_210_934n, 512_400n].map((amount, i) => ({ at: now - 40_000 - i * 47, amount, sig: sig + i })) : [], ...(on && { me: { connected: true, since: now - 400_000, saved: 81_250n } }) };
+  },
   buyQuote: (n: bigint) => { if (s.noRoute) throw new Error("try again"); return { out: String(((n * 140n) / 42n) * 10n ** 1n), minOut: String((((n * 140n) / 42n) * 99n) / 10n), impactPct: 0 }; },
 };
 export const client: any = new Proxy({}, { get: (_, k: string) => async (...a: unknown[]) => impl[k]?.(...a) });

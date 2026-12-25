@@ -64,10 +64,11 @@ export class TokenDesk {
   /** Dollars per whole token. On mainnet the market only. */
   price(s: Settings): Promise<number> {
     if (!this.#mainnet) return s.token.testPriceUsd > 0 ? Promise.resolve(s.token.testPriceUsd) : Promise.reject(new Error("test price is not set"));
-    return this.#market(s.token.ca);
+    return this.market(s.token.ca);
   }
-  solPrice = (s: Settings) => (this.#mainnet ? this.#market(SOL_MINT) : Promise.resolve(s.token.testSolUsd));
-  #market(mint: string) {
+  solPrice = (s: Settings) => (this.#mainnet ? this.market(SOL_MINT) : Promise.resolve(s.token.testSolUsd));
+  /** Dollars per whole token on the open market. */
+  market(mint: string) {
     let f = this.#prices.get(mint);
     // The rate is gone: we live on the last one for 10 minutes so that a Jupiter outage does not take a tier away from anyone.
     if (!f) this.#prices.set(mint, (f = cached(20_000, async () => {
@@ -82,7 +83,7 @@ export class TokenDesk {
   /** The market is silent about the token: the price of its pump.fun curve. */
   async #curve(mint: string): Promise<number | null> {
     const { decimals } = await this.mint(mint), [a] = await this.#chain.accounts([curveAddress(mint)]);
-    return curveUsd(readCurve(a), decimals, (quote) => this.#market(quote));
+    return curveUsd(readCurve(a), decimals, (quote) => this.market(quote));
   }
   /** Confirmed and without a cache: a purchase is visible at once. */
   async balance(ca: string, wallet: string): Promise<bigint> {

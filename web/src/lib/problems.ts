@@ -1,5 +1,6 @@
 import type { Problem } from "../protocol.ts";
 import { AppError } from "../client.ts";
+import { DROPS } from "../drops/types.ts";
 
 const TEXT: Record<Problem, string> = {
   "backup-first": "Save your account key before you add funds.",
@@ -32,6 +33,8 @@ const TEXT: Record<Problem, string> = {
   "price-moved": "The price moved. Nothing was spent, try again.",
   "no-answer": "Your wallet didn't answer. Open it and try again.",
   "terms-changed": "Your deposit fee changed. Cancel and add funds again.",
+  "drops-holding": DROPS ? "This wallet holds too little of the token right now. Top it up or connect another one." : "",
+  "drops-excluded": DROPS ? "This wallet can’t take part in drops." : "",
 };
 export const problemText = (p: Problem) => TEXT[p];
 export const errorText = (e: unknown) => TEXT[e instanceof AppError ? e.problem : "failed"];

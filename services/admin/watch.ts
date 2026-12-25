@@ -34,6 +34,8 @@ export interface Facts {
   /** lamports */
   balances: { relayer?: RelayerGas; filler?: bigint };
   priceError?: string;
+  /** what the drops service asks a person for */
+  dropsAlert?: string;
 }
 const DEPOSIT_LEAVES = 3 << 22;
 const sol = (v: bigint) => (Number(v) / 1e9).toFixed(3);
@@ -63,6 +65,7 @@ export function problems(f: Facts): Omit<Problem, "since">[] {
   if (gas === "unknown") add("relayer-deposits", "warning", `Relayer wallet: ${sol(g!.free)} SOL free, the nodes do not say how much is in deposits`);
   if (f.balances.filler !== undefined && f.balances.filler < BigInt(Math.round(f.settings.alerts.fillerSol * 1e9))) add("filler-sol", "warning", `Order filler wallet is low: ${sol(f.balances.filler)} SOL`);
   if (f.priceError) add("price", "warning", `Token price is not available: ${f.priceError}`);
+  if (f.dropsAlert) add("drops-gas", "critical", `Drops: ${f.dropsAlert}`);
   return out;
 }
 export type Notify = (text: string) => Promise<void>;

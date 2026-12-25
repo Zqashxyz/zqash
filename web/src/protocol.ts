@@ -1,5 +1,6 @@
 // What travels between the page and the account worker. Notes and spending secrets never get here,
 // keys only on an explicit click on "copy" (keyText, walletSecret).
+import type { DropsCommands } from "./drops/types.ts";
 import type { TermsCommands, TermsView } from "./token/types.ts";
 
 export type Step = "wallet" | "checking" | "adding" | "proof" | "asking" | "scheduled" | "sending" | "swapping" | "done" | "refunded" | "cancelled";
@@ -34,7 +35,7 @@ export interface WalletView {
   time: number;
 }
 export interface HistoryView {
-  type: "deposit" | "return" | "issue" | "withdraw" | "convert" | "refund";
+  type: "deposit" | "return" | "issue" | "withdraw" | "convert" | "refund" | "drop";
   asset: number;
   amount: bigint;
   amountOut?: bigint;
@@ -60,7 +61,7 @@ export type Problem =
   | "backup-first" | "insufficient" | "too-small" | "not-cancellable" | "no-wallet" | "wrong-key" | "nothing-to-return" | "busy" | "bad-address"
   | "not-a-key" | "damaged" | "newer-version" | "password-needed" | "wrong-password"
   | "declined" | "low-sol" | "low-token" | "paused" | "limit" | "network" | "retrying" | "failed" | "has-account"
-  | "wallet-limit" | "no-ticket" | "tickets-elsewhere" | "price-moved" | "terms-changed" | "new-proof" | "no-answer";
+  | "wallet-limit" | "no-ticket" | "tickets-elsewhere" | "price-moved" | "terms-changed" | "new-proof" | "no-answer" | "drops-holding" | "drops-excluded";
 
 /** The history of a fresh wallet as seen by anyone who opens Solscan. */
 export interface Trace {
@@ -77,7 +78,7 @@ export interface Inspect {
   extra: bigint;
   tokens: { mint: string; amount: bigint }[];
 }
-export interface Commands extends TermsCommands {
+export interface Commands extends TermsCommands, DropsCommands {
   boot(): { hasKey: boolean };
   create(): void;
   /** A link to the key file. The contents are not given to the page. */

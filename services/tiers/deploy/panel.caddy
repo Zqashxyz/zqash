@@ -1,4 +1,10 @@
 # /opt/zqash/etc/panel.caddy, imported inside app.zqash.xyz. There is no request log on purpose.
+# Before the general rule. The drops service answers 404 while the update is off.
+@drops path /api/v1/drops /api/v1/drops/*
+handle @drops {
+	uri strip_prefix /api
+	reverse_proxy 127.0.0.1:8732
+}
 handle_path /api/* {
 	reverse_proxy 127.0.0.1:8730
 }

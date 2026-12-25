@@ -6,6 +6,7 @@ import { Transaction } from "@solana/web3.js";
 import { base58 } from "@scure/base";
 import { base64, unbase64, type PoolConfig, type SeenEvent } from "../../packages/account/src/index.ts";
 import type { RpcChain } from "../client/index.ts";
+import { controlProblem, readDropsControl } from "../drops/control.ts";
 import { readControl, type LedgerFile } from "../src/background.ts";
 import { writeAtomic } from "../src/config.ts";
 import { errorText } from "../src/log.ts";
@@ -28,6 +29,8 @@ export interface AdminOptions {
   flags?: readonly string[];
   controlPath: string;
   ledgerPath: string;
+  /** shared with the drops service. Absent: there is no such service here */
+  dropsDir?: string | undefined;
   chain: RpcChain;
   pool: PoolConfig;
   cluster: string;
@@ -48,6 +51,12 @@ const cookie = (c: Call) => new RegExp(`(?:^|; )${COOKIE}=([\\w-]+)`).exec(c.hea
 
 export function adminServer(o: AdminOptions) {
   const ledger = (): LedgerFile | null => (existsSync(o.ledgerPath) ? JSON.parse(readFileSync(o.ledgerPath, "utf8")) : null);
+  /** What the drops service shows: holders of the dry run and sums. It does not write drop addresses there. */
+  const drops = () => {
+    if (!o.dropsDir) return null;
+    const path = join(o.dropsDir, "state.json");
+    return { control: readDropsControl(join(o.dropsDir, "control.json")), state: existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null };
+  };
   const soft = <T>(p: Promise<T>) => p.catch(() => null);
   const set = (c: Call, value: string, age: number) => c.reply.setHeader("set-cookie", `${COOKIE}=${value}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age=${age}${o.secure ? "; Secure" : ""}`);
   const save = (next: Settings) => (writeAtomic(o.settingsPath, JSON.stringify(next, null, 2) + "\n", 0o640), o.settings());
@@ -62,7 +71,7 @@ export function adminServer(o: AdminOptions) {
   const state = async () => {
     const s = o.settings(), l = ledger(), [pool, events, feeSigner] = await Promise.all([soft(o.health()), soft(o.events()), soft(o.feeSigner())]);
     return {
-      cluster: o.cluster, settings: s, flags: o.flags ?? [], pool, feeSigner, control: readControl(o.controlPath),
+      cluster: o.cluster, settings: s, flags: o.flags ?? [], pool, feeSigner, control: readControl(o.controlPath), drops: drops(),
       background: l && { heldSol: l.heldSol, feesTodaySol: l.feesTodaySol, opsToday: l.opsToday, ops: l.ops, pending: l.pending, nextAt: l.nextAt, wallets: l.wallets },
       numbers: events && numbers(events, l ?? { signatures: [], wallets: [] }, s.team),
       services: o.watch.beats(), problems: o.watch.problems, errors: o.watch.errors, telegram: { on: o.watch.telegramOn, error: o.watch.lastNotifyError }, journal: o.journal.last(),
@@ -106,6 +115,18 @@ export function adminServer(o: AdminOptions) {
       writeAtomic(o.controlPath, JSON.stringify(next, null, 2) + "\n", 0o600);
       const diff = changes(was, next);
       if (diff) o.journal.add("background operations", diff.before, diff.after);
+      return { control: next };
+    },
+    /** Only the changed fields come. A dry run is approved by its id: the service will not run any other. */
+    "POST /admin/api/drops": ({ body }) => {
+      const dir = o.dropsDir;
+      if (!dir) throw new HttpError(404, "not found");
+      const path = join(dir, "control.json"), was = readDropsControl(path), next = { ...was, ...Object.fromEntries(Object.entries(body).filter(([k]) => k in was)) }, problem = controlProblem(next);
+      if (problem) throw new HttpError(400, problem);
+      if (next.approve && next.approve !== was.approve && next.approve !== drops()?.state?.plan?.id) throw new HttpError(409, "The dry run has changed. Reload and look again.");
+      writeAtomic(path, JSON.stringify(next, null, 2) + "\n", 0o640);
+      const diff = changes(was, next);
+      if (diff) o.journal.add("drops", diff.before, diff.after);
       return { control: next };
     },
     "POST /admin/api/errors/seen": () => (o.watch.acknowledge(), { ok: true }),

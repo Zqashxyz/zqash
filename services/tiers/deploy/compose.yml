@@ -39,4 +39,18 @@ services:
       - "${ZQASH_ROOT:-/opt/zqash}/data/settings:/settings"
       - "${ZQASH_ROOT:-/opt/zqash}/data/status:/status"
       - "${ZQASH_ROOT:-/opt/zqash}/data/background:/background"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/drops-panel:/drops"
       - "${ZQASH_ROOT:-/opt/zqash}/keys/admin:/password:ro"
+  # Starts only with "docker compose --profile drops up -d drops". The only service that sees the treasury key.
+  drops:
+    <<: *service
+    profiles: ["drops"]
+    command: ["node", "--disable-warning=ExperimentalWarning", "/panel/current/drops.mjs"]
+    volumes:
+      - "${ZQASH_ROOT:-/opt/zqash}/panel:/panel:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/etc/pool.json:/etc/zqash/pool.json:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/drops:/data"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/drops-panel:/drops"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/settings:/settings:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/status:/status"
+      - "${ZQASH_ROOT:-/opt/zqash}/keys/drops:/treasury:ro"

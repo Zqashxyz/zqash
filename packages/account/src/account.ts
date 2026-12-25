@@ -4,6 +4,7 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { base58 } from "@scure/base";
 import { ZERO, digestBytes, hex, randomBytes, type Digest, P, view } from "./bytes.ts";
 import { SealedStore, decode, encode, type Store } from "./codec.ts";
+import { dropAddress, dropRho } from "./drops.ts";
 import type { OrderTerms } from "./events.ts";
 import { AccountKey, importKeyFile, type FreshWallet, type Scope } from "./keys.ts";
 import { Scanner, emptyLedger, type Fact, type Ledger, type OwnNote } from "./ledger.ts";
@@ -164,6 +165,10 @@ export class Account {
     const sum = (n: OwnNote[]) => n.reduce((a, x) => a + x.amount, 0n);
     const mine = this.#unspent(asset);
     return { total: sum(mine), available: sum(mine.filter((n) => !this.#reserved().has(n.index))) };
+  }
+  /** Where others can send money into this account (drops.ts). */
+  get dropAddress(): string {
+    return dropAddress(this.#o.key, this.#scope);
   }
   walletKey(index: number): FreshWallet {
     return this.#o.key.wallet(this.#scope.cluster, index);
@@ -347,10 +352,13 @@ export class Account {
   #reserved = () => new Set(this.#s.ops.flatMap((o) => (isSpend(o) && !isFinal(o) ? o.inputs : [])));
 
   async #sync() {
-    const events = await this.#o.ports.feed.events(this.#s.ledger.cursor);
-    if (!events.length) return;
+    // An older version of the site read a part of the events and could not see drops in them: we read everything once more.
+    const again = this.#s.ledger.dropCursor !== this.#s.ledger.cursor;
+    const events = await this.#o.ports.feed.events(again ? 0 : this.#s.ledger.cursor);
+    if (!events.length || (again && events.length < this.#s.ledger.cursor)) return;
     let facts: Fact[];
     try {
+      if (again) [this.#s.ledger, this.#tree] = [emptyLedger(), new Tree()];
       facts = this.#scanner.apply(this.#s.ledger, this.#tree, events);
     } catch (e) {
       // The data did not match: drop the half that was applied and go back to the saved state.
@@ -580,12 +588,17 @@ export class Account {
     o.state = "planned";
     return this.#save();
   }
+  #secrets(n: OwnNote) {
+    if (!n.drop) return this.#o.key.noteSecrets(this.#scope, n.number);
+    const { sk, cipher } = this.#o.key.dropKeys(this.#scope);
+    return { sk, rho: dropRho(cipher, n.number) };
+  }
   async #prove(o: SpendOp) {
     const { pool, ports, key } = this.#o, p = o.plan!;
     const fakes = p.dummies.map((sk): WitnessInput => ({ sk, rho: sk, amount: 0n, index: 0, path: Array.from({ length: DEPTH }, () => ZERO) }));
     const real = o.inputs.map((i): WitnessInput => {
       const n = this.#s.ledger.notes.find((x) => x.index === i)!;
-      return { ...key.noteSecrets(this.#scope, n.number), amount: n.amount, index: i, path: this.#tree.path(i) };
+      return { ...this.#secrets(n), amount: n.amount, index: i, path: this.#tree.path(i) };
     });
     const inputs = [real[0]!, real[1] ?? fakes[0]!] as [WitnessInput, WitnessInput];
     const outs = o.outs.map((n) => deriveNote(key, this.#scope, n).partial);

@@ -12,6 +12,7 @@ export interface State {
   nav: Nav;
   boot?: "never" | "fail";
   found?: boolean;
+  drops?: "on" | "off";
   /** wallets found in the browser, two by default, and what they do when asked to connect */
   wallets?: string[];
   wallet?: "hang" | "deny";
@@ -25,7 +26,7 @@ export const MAIN = "38xAPcdYa5WBw1Af1Sz83xpUzHcWaks11EehmNRqDPPb";
 const W = ["7UWAb7Gk69LGKQz5L2U8m2Mg9B4Y85eGxoxqDRmrttcZ", "GpBWzPGawYRFA8FJPxG86mwka4YLrn8REoNHmH8aEDTP", "uw5GhFaKbVpn4UPZaspYh3ctuEPDYNnF6REbSHaUDkQ", "5b3DDPzRdPbv6i28HDE4PsC5v3UhNKPTbLDYFXRLcj9w", "5ydAenYBZDRTNhg4a9qRgGNX3gM4CVgRVDQ9FQ4LAGqA", "BMyeJPTkFtyD4LFwWk7WsYAsjCntHbP4nt4m4hVugeos", "5G2T3hwLVyNh7me58Qofr9BanFYZACKBxFVHNtDyEzbu", "FkAkgq97Fm5u1mGUxkyjZPYRPweGV1iYi3kMpTzQMLrc", "E5Ywhx6aeWYJGgiyQrRc5pUwJrgotP9HCtBefJpWr4vp", "8EcYxY38TEUmYjYnp6doZG6c9wa3ydA2N7vbiCV3Uq9V", "Z6AHEA9cEKydQe9MnxgJExqQaxqpPqo2ER7DDigFbum"];
 const TX: Record<HistoryView["type"], string> = {
   deposit: "Yq18CBB6zAr3QG4XmMzQqHcnK2ibXguTZ2eYB4MDznTRuJP8CaV8znckMP47oPuaS8Vcns4GJwKhiSm9sjfFsjm", issue: "5euVcaetQnrtCDVSFKoR1fpor9fwxhw2kvENg62XWQ2SBip7oW82nMXjsMnAWzKXNaQHvAdG4ad9H5v1Z47rMpb8", return: "2FuV3hnxYHDg8gTXhh7wLUbkmrC2mj343sZuaZLh69C9GaJgsXkMhqDFe8sBww9xWu3zgQL6319iVcoq4ntfXF2h",
-  withdraw: "55532zp21K3LcUWVj5dba2Ft53QMvog4zewphSQu79aAq6neFJbBGvMrTUNjcVLvoShkCCSU7BJhNLi4csq2ASqo", convert: "2F1U5XX2aTAP3Bq4ishGDhGwXZoGxhvvvNgoQBnfCfmb4EaGGWuTz8ZidQ9m9uDf16bAKZGiktCkwapxMHHrtcvJ", refund: "3ikGSXFD8JSUmX69cUDshgLsfxMV4xGeLyFfrHyoKHC3otKhHH9GMfWDwRJbnUGrHySKhySz7bxvKhUZSM9av9zZ",
+  withdraw: "55532zp21K3LcUWVj5dba2Ft53QMvog4zewphSQu79aAq6neFJbBGvMrTUNjcVLvoShkCCSU7BJhNLi4csq2ASqo", convert: "2F1U5XX2aTAP3Bq4ishGDhGwXZoGxhvvvNgoQBnfCfmb4EaGGWuTz8ZidQ9m9uDf16bAKZGiktCkwapxMHHrtcvJ", refund: "3ikGSXFD8JSUmX69cUDshgLsfxMV4xGeLyFfrHyoKHC3otKhHH9GMfWDwRJbnUGrHySKhySz7bxvKhUZSM9av9zZ", drop: "2F1U5XX2aTAP3Bq4ishGDhGwXZoGxhvvvNgoQBnfCfmb4EaGGWuTz8ZidQ9m9uDf16bAKZGiktCkwapxMHHrtcvJ",
 };
 const FEE: Record<number, bigint> = { 1: S("0.001"), 2: Z("0.0004") };
 const at = (day: number, h: number, m: number) => Date.UTC(2026, 11, day, h, m) / 1000, TODAY = at(24, 21, 0), now = () => Math.floor(Date.now() / 1000);
@@ -75,9 +76,21 @@ const ready = (found: boolean): Make => home({ panel: { at: "op", id: "wait" } }
   v.history.unshift({ type: "issue", asset: 1, amount: S("1"), address: W[0]!, walletIndex: 0, signature: TX.issue, time: TODAY });
   v.ops = [op({ id: "wait", kind: "issue", step: "done", to: W[0]!, walletIndex: 0 })];
 }, { found });
+const drops = (on: "on" | "off", main = true): Make => () => {
+  const v = token(on === "on" ? full() : empty());
+  v.terms!.flags = ["drops"];
+  if (on === "on") {
+    [[24, 18, 5, "0.01842117"], [23, 7, 41, "0.02210934"], [21, 22, 13, "0.00961"]].forEach(([d, h, m, a], i) => v.history.push({ type: "drop", asset: 2, amount: Z(a as string), time: at(d as number, h as number, m as number), signature: TX.drop.slice(0, -1) + (i + 1) }));
+    v.history.sort((a, b) => b.time - a.time);
+    v.balance[2]!.total += Z("0.05014051");
+    v.balance[2]!.available += Z("0.05014051");
+  }
+  return { view: v, main, nav: { page: "drops" }, drops: on };
+};
 const AMOUNT = "#amount", ZEC = '[data-test="coin"]', KEY = '[data-test="key-text"]', PHANTOM: [string] = ['[data-test="wallet-Phantom"]'], OPEN: [string] = ['[data-test="key-submit"]'], SAVE: [string] = ['[data-test="save-key"]'], FILE: [string, string] = ['[data-test="key-input"]', "zqash-account-key.json"];
 
 export const states: Record<string, Make> = {
+  drops: drops("on"), "drops-new": drops("off"), "drops-guest": drops("off", false),
   // Before the account. The names are those of the design.
   start: start(), wait: start({ wallet: "hang", acts: [PHANTOM] }), connected: start({}, true), making: start({ acts: [['[data-test="create"]']] }, true), error: start({ wallet: "deny", acts: [PHANTOM] }), "no-wallet": start({ wallets: ["Phantom", "Solflare"] }), more: start({ wallets: ["Phantom", "Solflare"], acts: [['[data-test="more-wallets"]']] }),
   "key-wrong": start({ key: "not-a-key", acts: [[KEY, "hello"], OPEN] }), "key-damaged": start({ key: "damaged", acts: [[KEY, "zq1q8f3m"], OPEN] }), "key-password": start({ key: "password-needed", acts: [FILE] }), "key-password-wrong": start({ key: "password-needed", acts: [FILE, ['[data-test="key-password"]', "qwerty"], OPEN] }),
