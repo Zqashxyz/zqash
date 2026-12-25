@@ -185,7 +185,7 @@ function Inside({ v, main: { current: main, ...state }, nav, panel, phone, go, c
       case "add": return add(go.close);
       case "withdraw": return <Withdraw v={v} max={max} back={go.close} onStart={go.op} />;
       case "pick": return <PickBack v={v} back={go.close} go={go} />;
-      case "confirm": if (wallet) return <SendBack key={wallet.index} w={wallet} back={go.close} onStart={go.op} />; break;
+      case "confirm": if (wallet) return <SendBack key={wallet.index} w={wallet} paused={!!t?.paused} back={go.close} onStart={go.op} />; break;
       case "connect": return <Panel id="connect" title="Connect your wallet" back={() => history.back()}><p className="txt">Use the Solana wallet you add funds from.</p><WalletList state={{ current: main, ...state }} done={() => history.back()} /></Panel>;
     }
     if (!panel && page === "tiers") return <Suspense><Buy t={t!} main={main} onConnect={go.connect} /></Suspense>;

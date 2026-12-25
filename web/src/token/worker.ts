@@ -54,7 +54,7 @@ export class Terms {
     const c = this.#config, base = c?.plan ?? c?.plans?.[0];
     if (!c || !base) return undefined;
     const mine = this.#mine;
-    return { feeBps: c.feeBps, ...mine, wallets: this.#max, ...(mine && { wallet: this.#wallet! }), poolFeeBps: c.feeBps, active: this.#active, flags: c.flags, ...(c.plans && { plans: c.plans }), ...(c.token && { token: c.token }) };
+    return { feeBps: c.feeBps, ...mine, wallets: this.#max, ...(mine && { wallet: this.#wallet! }), poolFeeBps: c.feeBps, paused: c.paused, active: this.#active, flags: c.flags, ...(c.plans && { plans: c.plans }), ...(c.token && { token: c.token }) };
   }
   get #mine() {
     return this.#plan && this.#plan.wallet === this.#wallet ? this.#plan.plan : undefined;

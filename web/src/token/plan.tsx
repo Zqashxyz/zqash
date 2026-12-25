@@ -9,6 +9,8 @@ import type { TermsView } from "./types.ts";
 
 const usd = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: n < 1 ? 4 : n < 100 ? 2 : 0 });
 const count = (raw: string, decimals: number, n = Number(raw) / 10 ** decimals) => n.toLocaleString("en-US", { maximumFractionDigits: n < 1000 ? 2 : 0 });
+/** Three digits are enough for a number that follows the price. */
+const round = (n: number) => new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 }).format(n);
 const MIN = 1_000_000n, CHIPS = ["0.5", "1", "2", "5"];
 
 export function Tiers({ t, main }: { t: TermsView; main: MainWallet | null }) {
@@ -25,7 +27,7 @@ export function Tiers({ t, main }: { t: TermsView; main: MainWallet | null }) {
         return (
           <article className="tier" data-on={on} key={p.name}><h3>{p.name}{on && <span className="bdg">Yours</span>}</h3>
             <div className="sq" aria-hidden="true">{Array.from({ length: 25 }, (_, i) => <i key={i} className={i < p.wallets ? "on" : ""} style={{ "--i": i } as React.CSSProperties} />)}</div>
-            <dl><div><dt>{token.symbol} worth</dt><dd>{p.minUsd ? usd(p.minUsd) : "None"}</dd></div><div><dt>Active wallets</dt><dd>{p.wallets}</dd></div><div><dt>Deposit fee</dt><dd>{pct(p.feeBps)}</dd></div></dl>
+            <dl><div><dt>{token.symbol} worth</dt><dd>{p.minUsd ? usd(p.minUsd) : "None"}</dd></div>{token.usd && t.plans!.some((x) => x.minUsd) ? <div><dt>Today that is about</dt><dd>{p.minUsd ? `${round(p.minUsd / token.usd)} ${token.symbol}` : "0"}</dd></div> : null}<div><dt>Active wallets</dt><dd>{p.wallets}</dd></div><div><dt>Deposit fee</dt><dd>{pct(p.feeBps)}</dd></div></dl>
           </article>
         );
       })}</div>

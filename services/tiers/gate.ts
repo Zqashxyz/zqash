@@ -93,7 +93,7 @@ export class TicketGate {
     };
   }
   /** A fresh wallet was issued with a ticket and is empty again: a new ticket instead of the redeemed one, also blindly. Once per ticket. */
-  giveBack = async (x: any): Promise<Signed> => {
+  giveBack = async (x: any): Promise<Signed | null> => {
     need(x && typeof x === "object" && typeof x.wallet === "string" && x.wallet.length <= 44, "format");
     const blinded = bytes(x.blinded, 32), signature = bytes(x.signature, 64), epoch = this.#epoch(), mark = hex(blinded);
     need(x.epoch === epoch, "ticket expired");
@@ -109,7 +109,8 @@ export class TicketGate {
     if (!r) {
       for (const t of rows) if (!t.returned && (await this.#landed(t.nf1))) r = t;
       need(r, "ticket was not used for this wallet");
-      if ((await this.#o.chain.balance(x.wallet)) !== 0n) throw new Rejected("wallet is not empty");
+      // Our node may lag behind the node of the user: not an error, the account asks again in a few seconds.
+      if ((await this.#o.chain.balance(x.wallet)) !== 0n) return null;
     }
     let out;
     try {

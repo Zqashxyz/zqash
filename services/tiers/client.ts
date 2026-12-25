@@ -22,7 +22,7 @@ export interface SiteConfig {
   plan?: Terms;
   /** present only together with token */
   plans?: (Terms & { name: string; minUsd: number })[];
-  token?: { ca: string; symbol: string; decimals: number };
+  token?: { ca: string; symbol: string; decimals: number; /** dollars per token, absent when nobody knows the price */ usd?: number };
 }
 export interface MyPlan extends Terms {
   name?: string;

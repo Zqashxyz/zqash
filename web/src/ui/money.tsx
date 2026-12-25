@@ -45,6 +45,9 @@ export function AddFunds({ v: view, main, back, onConnect, onStart }: { v: View;
   // A wallet with ZEC only: without SOL for the fee the network does not accept the transaction, we say so before the signature.
   const error = v && id !== 1 && have && have[1]! < 100_000n ? "Your wallet needs a little SOL for the network fee." : v && most && v > most ? `Up to ${money(most, id)} at a time.` : amountError(v, id, a.minDeposit, max, `Your wallet has ${money(have?.[id] ?? 0n, id)}.`);
   const ok = !!v && !error;
+  if (view.terms?.paused) return (
+    <Panel id="add" title="Add funds" back={back}><p className="note" role="status">Deposits are closed right now. Withdrawals always work.</p><p className="txt">Your account and its key are ready. Come back here to add funds once deposits open.</p></Panel>
+  );
   return (
     <Panel id="add" title="Add funds" back={back} foot={main
       ? <><Action kind="y" disabled={!ok} run={async () => onStart(await client.deposit(id, v!, main.address))} data-test="deposit">Add {ok ? money(v, id) : "funds"}</Action><p className="hint" style={{ textAlign: "center" }}>From {short(main.address)} in {main.name}</p></>
@@ -126,7 +129,7 @@ export const PickBack = ({ v, back, go }: { v: View; back: Back; go: Go }) => (
   </Panel>
 );
 
-export function SendBack({ w, back, onStart }: { w: WalletView; back: Back; onStart(id: string): void }) {
+export function SendBack({ w, paused, back, onStart }: { w: WalletView; paused: boolean; back: Back; onStart(id: string): void }) {
   const [x, setX] = useState<Inspect>();
   useEffect(() => {
     let on = true, again: ReturnType<typeof setTimeout>;
@@ -136,7 +139,8 @@ export function SendBack({ w, back, onStart }: { w: WalletView; back: Back; onSt
   }, [w.index]);
   const all = x && x.sol + x.extra, few = all !== undefined && all < 1_100_000n, t = x?.tokens.length ?? 0;
   return (
-    <Panel id={"confirm" + w.index} title="Send it back" back={back} size="md" foot={<Action kind="y" disabled={all === undefined || few} run={async () => onStart(await client.sendBack(w.index))} data-test="send-back-confirm">Send it back</Action>}>
+    <Panel id={"confirm" + w.index} title="Send it back" back={back} size="md" foot={<Action kind="y" disabled={all === undefined || few || paused} run={async () => onStart(await client.sendBack(w.index))} data-test="send-back-confirm">Send it back</Action>}>
+      {paused && <p className="note" role="status">The pool isn't taking money in right now. It stays on this wallet, and only you have its key.</p>}
       <div className="stage"><div className="path"><span className="nd"><Icon n="wallet" /></span><span className="nd"><img src="/icon-yellow-rounded.svg" width="62" height="62" alt="" /></span></div></div>
       <p className="big"><V>{money(all ?? worth(w), 1)}</V></p>
       <p className="txt">Everything on {short(w.address)} returns to your hidden balance.</p>

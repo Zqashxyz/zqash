@@ -1,10 +1,11 @@
 // How much of the token the main wallet holds and what it is worth in dollars. We ask only about the main wallet: it is known anyway.
 import { PublicKey } from "@solana/web3.js";
-import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
+import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { unbase64, view } from "../../packages/account/src/bytes.ts";
 import type { Plan, Settings } from "../admin/settings.ts";
 import { cached } from "../admin/pool-view.ts";
 import type { RpcChain } from "../client/index.ts";
+import { curveAddress, curvePrice, readCurve } from "./pump.ts";
 
 export const SOL_MINT = "So11111111111111111111111111111111111111112";
 export interface JupiterAccess {
@@ -13,8 +14,8 @@ export interface JupiterAccess {
   fetch?: typeof fetch;
   pauseMs?: number;
 }
-/** Without a key: lite-api, with a key: api. The key lives on the server and does not get into errors. */
-export const jupiterAccess = (key?: string): JupiterAccess => ({ base: key ? "https://api.jup.ag" : "https://lite-api.jup.ag", ...(key && { key }) });
+/** Without a key: lite-api, with a key: api. The key lives on the server and does not get into errors. ZQASH_TIERS_JUPITER: another address, for a rehearsal. */
+export const jupiterAccess = (key?: string): JupiterAccess => ({ base: process.env.ZQASH_TIERS_JUPITER ?? (key ? "https://api.jup.ag" : "https://lite-api.jup.ag"), ...(key && { key }) });
 /** The Jupiter limit is shared by every service that uses the key. On a 429 we try the keyless endpoint, then wait and repeat. */
 export async function jupiter(j: JupiterAccess, path: string, body?: unknown): Promise<any> {
   for (let i = 0; ; i++) {
@@ -70,16 +71,43 @@ export class TokenDesk {
     let f = this.#prices.get(mint);
     // The rate is gone: we live on the last one for 10 minutes so that a Jupiter outage does not take a tier away from anyone.
     if (!f) this.#prices.set(mint, (f = cached(20_000, async () => {
-      const p = Number((await jupiter(this.#jupiter, `/price/v3?ids=${mint}`))[mint]?.usdPrice);
-      if (!(p > 0)) throw new Error("no market price");
-      return p;
+      const p = Number((await jupiter(this.#jupiter, `/price/v3?ids=${mint}`).catch((e) => { if (mint === SOL_MINT) throw e; }))?.[mint]?.usdPrice);
+      if (p > 0) return p;
+      const c = mint === SOL_MINT ? null : await this.#curve(mint);
+      if (!c) throw new Error("no market price");
+      return c;
     }, 600_000)));
     return f();
   }
-  /** All accounts of this token, confirmed and without a cache: a purchase is visible at once. */
+  /** The market is silent about the token: the price of its pump.fun curve. */
+  async #curve(mint: string): Promise<number | null> {
+    const { decimals } = await this.mint(mint), [a] = await this.#chain.accounts([curveAddress(mint)]), sol = curvePrice(readCurve(a), decimals);
+    return sol && sol * (await this.#market(SOL_MINT));
+  }
+  /** Confirmed and without a cache: a purchase is visible at once. */
   async balance(ca: string, wallet: string): Promise<bigint> {
-    const r = await this.#chain.rpc.call("getTokenAccountsByOwner", [new PublicKey(wallet).toBase58(), { mint: ca }, { commitment: "confirmed", encoding: "base64" }]);
-    return r.value.reduce((a: bigint, x: any) => a + view(unbase64(x.account.data[0])).getBigUint64(64, true), 0n);
+    const { program } = await this.mint(ca), owner = new PublicKey(wallet), ata = getAssociatedTokenAddressSync(new PublicKey(ca), owner, true, new PublicKey(program)).toBase58();
+    const [a] = await this.#chain.accounts([ata]);
+    // Somebody may have sent SOL to this address before it became a token account.
+    return (a?.owner === program ? view(a.data).getBigUint64(64, true) : 0n) + (await this.#elsewhere(ca, owner.toBase58(), ata));
+  }
+  /**
+   * Tokens in other accounts of the same wallet. This is rare, and public nodes refuse the search by owner or allow 10 of them in 10 seconds:
+   * once in 10 minutes per wallet, and no answer means there are none, so that a crowd does not leave holders without their tier.
+   */
+  readonly #others = new Map<string, { at: number; amount: Promise<bigint> }>();
+  #elsewhere(ca: string, wallet: string, ata: string): Promise<bigint> {
+    const k = ca + wallet, have = this.#others.get(k);
+    if (have && Date.now() - have.at < 600_000) return have.amount;
+    const ask = this.#chain.rpc.call("getTokenAccountsByOwner", [wallet, { mint: ca }, { commitment: "confirmed", encoding: "base64" }])
+      .then((r: any) => r.value.reduce((n: bigint, x: any) => (x.pubkey === ata ? n : n + view(unbase64(x.account.data[0])).getBigUint64(64, true)), 0n), () => 0n);
+    // A queue at the nodes must not hold the answer.
+    const amount = Promise.race([ask, new Promise<bigint>((ok) => setTimeout(ok, 1500, 0n))]);
+    if (this.#others.size > 5000) this.#others.clear();
+    this.#others.set(k, { at: Date.now(), amount });
+    // It came late: the next look already has it.
+    void ask.then((n) => this.#others.set(k, { at: Date.now(), amount: Promise.resolve(n) }));
+    return amount;
   }
 }
 export const planFor = (s: Settings, usd: number): Plan => s.plans.findLast((p) => usd >= p.minUsd * (1 - s.slackPct / 100)) ?? s.plans[0]!;

@@ -1,5 +1,5 @@
 // A test Wallet Standard wallet for Playwright. The key stays in Node, the page gets only the signature.
-import { Connection, Transaction } from "@solana/web3.js";
+import { Connection, Transaction, VersionedTransaction } from "@solana/web3.js";
 import { ed25519 } from "@noble/curves/ed25519.js";
 
 /** By default devnet and the production relayer. Another server: ZQASH_TEST_RPC, ZQASH_TEST_RELAY (host name), ZQASH_TEST_HOSTS (a Chrome rule, for example "MAP *.zqash.internal 127.0.0.1:8443", the certificate is not checked then). */
@@ -9,8 +9,9 @@ export const browserArgs = ["--no-sandbox", ...(NET.hosts ? [`--host-resolver-ru
 export async function injectWallet(context, user, name = "Test Wallet") {
   const rpc = new Connection(NET.rpc, "confirmed");
   await context.exposeFunction("__signTx", async (raw, self) => {
-    const t = Transaction.from(Uint8Array.from(raw));
-    t.partialSign(user);
+    // After the signatures (one byte of their count, 64 bytes each) the message starts: the high bit is set in a versioned one, like the swaps of Jupiter.
+    const b = Uint8Array.from(raw), v = b[1 + 64 * b[0]] >= 128, t = v ? VersionedTransaction.deserialize(b) : Transaction.from(b);
+    v ? t.sign([user]) : t.partialSign(user);
     if (self) await rpc.sendRawTransaction(t.serialize());
     return [...t.serialize()];
   });

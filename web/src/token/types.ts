@@ -5,6 +5,8 @@ export interface TermsView extends MyPlan {
   /** the main wallet it was computed for */
   wallet?: string;
   poolFeeBps: number;
+  /** deposits are closed in the program: Add funds and Send it back do not pass, withdrawals do */
+  paused: boolean;
   /** active wallets now */
   active: number;
   plans?: NonNullable<SiteConfig["plans"]>;

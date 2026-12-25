@@ -23,7 +23,7 @@ scp -q -r -i "$key" -o IdentitiesOnly=yes dist/. "$host:$R/web/$rel/"
 run "set -e; cd $R/web; if [ -e current ]; then for d in assets worker; do cp -n current/\$d/* $rel/\$d/ 2>/dev/null || true; done; fi; chmod -R a+rX $rel; ln -sfn $rel next; mv -T next current"
 # While app.zqash.xyz shows mainnet (deploy/zqash.sh ... network), app.caddy of devnet only points to the other copy and its own settings lie in app.caddy.devnet.
 # The site of mainnet talks to another node and lies in another folder.
-node="https://api.devnet.solana.com"; [ "${VITE_NETWORK:-devnet}" != mainnet ] || node="https://solana-rpc.publicnode.com"
+node="https://api.devnet.solana.com"; [ "${VITE_NETWORK:-devnet}" != mainnet ] || node="https://solana-rpc.publicnode.com https://solana.api.pocket.network"
 sed "s|https://api.devnet.solana.com|$node|; s|/opt/zqash/|$R/|g" deploy/app.caddy | ssh -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes "$host" "f=$R/etc/app.caddy; [ ! -f \$f.devnet ] || f=\$f.devnet; cat > \$f; chmod a+r \$f"
 # Caddy sees the new files at once. Settings need a reload only if app.caddy changed: systemctl reload caddy
 echo "release $rel"

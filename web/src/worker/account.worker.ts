@@ -13,7 +13,7 @@ import { problemOf } from "./problem.ts";
 
 const send = (m: FromWorker) => postMessage(m);
 const file = config.pool, pool = poolConfig(file);
-const chain = new RpcChain(new Rpc(config.rpc), { priority: file.cluster === "mainnet" ? "auto" : 0 });
+const chain = new RpcChain(new Rpc(config.rpc, { without: config.rpcWithout }), { priority: file.cluster === "mainnet" ? "auto" : 0 });
 const relay = new HttpRelay(config.relay), feed = config.relay + "/feed", quotes = new HttpQuotes(feed);
 
 // Proof: a new worker every time

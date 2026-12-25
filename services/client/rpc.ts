@@ -35,9 +35,9 @@ export class Rpc {
   readonly #o: { paceMs: number; timeoutMs: number; tries: number };
   /** How many times each node was asked and how many times it asked to wait. */
   readonly stats: { calls: number; limited: number }[];
-  constructor(urls: string[], o: { paceMs?: number; timeoutMs?: number; tries?: number } = {}) {
+  constructor(urls: string[], { without = [], ...o }: { paceMs?: number; timeoutMs?: number; tries?: number; /** methods we know these nodes refuse: we do not even ask */ without?: string[] } = {}) {
     if (!urls.length) throw new Error("rpc: there are no nodes");
-    this.#hosts = urls.map((url) => ({ url, nextAt: 0, coolUntil: 0, strikes: 0, refused: new Set() }));
+    this.#hosts = urls.map((url) => ({ url, nextAt: 0, coolUntil: 0, strikes: 0, refused: new Set(without) }));
     this.#o = { paceMs: 120, timeoutMs: 15_000, tries: 8, ...o };
     this.stats = urls.map(() => ({ calls: 0, limited: 0 }));
   }

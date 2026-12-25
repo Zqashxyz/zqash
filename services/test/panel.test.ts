@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { after, test } from "node:test";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { Keypair, PublicKey } from "@solana/web3.js";
-import { AccountLayout, TOKEN_2022_PROGRAM_ID } from "@solana/spl-token";
+import { AccountLayout, TOKEN_2022_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { base58 } from "@scure/base";
 import { base64, epochAt, hex, ticketSuite, u64le, type PoolConfig, type SeenEvent } from "../../packages/account/src/index.ts";
 import type { RpcChain } from "../client/index.ts";
@@ -43,6 +43,15 @@ const poolData = (() => {
 })();
 const tokens = new Map<string, bigint>();
 let vault = 5n * ONE + ONE / 100n;
+/** Tokens outside the usual account of a wallet, and how many times the nodes were asked to search for them. */
+const elsewhere = new Map<string, bigint>(), searches: string[] = [];
+let searchDown = false;
+const ataOf = (w: string) => getAssociatedTokenAddressSync(new PublicKey(CA), new PublicKey(w), true, TOKEN_2022_PROGRAM_ID).toBase58();
+const held = (wallet: string, amount: bigint) => {
+  const data = Buffer.alloc(165);
+  AccountLayout.encode({ mint: new PublicKey(CA), owner: new PublicKey(wallet), amount, delegateOption: 0, delegate: PublicKey.default, state: 1, isNativeOption: 0, isNative: 0n, delegatedAmount: 0n, closeAuthorityOption: 0, closeAuthority: PublicKey.default }, data);
+  return data;
+};
 const mintData = (() => { const d = new Uint8Array(82); d[44] = 6; d[45] = 1; return d; })();
 const chain = {
   accounts: async (keys: (PublicKey | string)[]) => keys.map(String).map((k) => {
@@ -50,14 +59,16 @@ const chain = {
     if (k === pool.tree.toBase58()) return { owner: pool.programId.toBase58(), lamports: 1n, data: new Uint8Array(1000) };
     if (k === CA) return { owner: TOKEN_2022_PROGRAM_ID.toBase58(), lamports: 1n, data: mintData };
     if (k === pub(9).toBase58()) return null;
+    for (const [w, amount] of tokens) if (amount && k === ataOf(w)) return { owner: TOKEN_2022_PROGRAM_ID.toBase58(), lamports: 1n, data: new Uint8Array(held(w, amount)) };
     return { owner: "11111111111111111111111111111111", lamports: vault + 890_880n, data: new Uint8Array() };
   }),
   rent: async () => 890_880, blockhash: async () => ({ blockhash: base58.encode(new Uint8Array(32).fill(8)), lastValidBlockHeight: 100 }),
   rpc: { call: async (m: string, [wallet]: any[]) => {
     assert.equal(m, "getTokenAccountsByOwner");
-    const amount = tokens.get(wallet) ?? 0n, data = Buffer.alloc(165);
-    AccountLayout.encode({ mint: new PublicKey(CA), owner: new PublicKey(wallet), amount, delegateOption: 0, delegate: PublicKey.default, state: 1, isNativeOption: 0, isNative: 0n, delegatedAmount: 0n, closeAuthorityOption: 0, closeAuthority: PublicKey.default }, data);
-    return { value: amount ? [{ account: { data: [data.toString("base64"), "base64"] } }] : [] };
+    searches.push(wallet);
+    if (searchDown) throw new Error("nodes do not answer (HTTP 429)");
+    const x = [[ataOf(wallet), tokens.get(wallet)], [pub(77).toBase58(), elsewhere.get(wallet)]] as const;
+    return { value: x.flatMap(([pubkey, n]) => (n ? [{ pubkey, account: { data: [held(wallet, n).toString("base64"), "base64"] } }] : [])) };
   } },
 } as unknown as RpcChain;
 
@@ -146,7 +157,7 @@ test("the admin panel turns the token on: tiers, prices, buying; bad values are 
     assert.deepEqual(await seen(), [], hidden + ": not a word about the update on the site");
   }
   const c = (await (await raw("/v1/config")).json()) as any;
-  assert.deepEqual(c.token, { ca: CA, symbol: "ZQASH", decimals: 6 });
+  assert.deepEqual(c.token, { ca: CA, symbol: "ZQASH", decimals: 6, usd: 0.01 });
   assert.deepEqual(c.plans.map((p: any) => [p.name, p.minUsd, p.wallets, p.feeBps]), [["Free", 0, 1, 20], ["Holder", 200, 5, 10], ["Pro", 2000, 25, 5]]);
   const plan = async (whole: bigint) => (tokens.set(pub(30).toBase58(), whole * 1_000_000n), ((await (await raw("/v1/plan", { wallet: pub(30).toBase58() })).json()) as any));
   // 1 token costs a cent; 5% margin.
@@ -282,4 +293,20 @@ test("we build the pool change, but only its admin can sign it", async () => {
   assert.equal((await signed("pool/prepare", { kind: "limits", asset: 1, cap: "5", minDeposit: "10" })).code, 400);
   await post("logout", {}, { cookie: session });
   assert.equal((await signed("background", {})).code, 401);
+});
+
+test("a crowd of holders: the balance is read directly, the search nodes limit is asked once per wallet and its refusal takes nothing away", async () => {
+  const d = new TokenDesk(chain, { mainnet: false, jupiter }), a = pub(60).toBase58(), b = pub(61).toBase58(), c = pub(62).toBase58();
+  tokens.set(a, 500n);
+  elsewhere.set(a, 30n);
+  searches.length = 0;
+  for (let i = 0; i < 20; i++) assert.equal(await d.balance(CA, a), 530n, "both accounts, the usual one is not counted twice");
+  assert.equal(searches.length, 1);
+  tokens.set(a, 900n);
+  assert.equal(await d.balance(CA, a), 930n, "a purchase is visible at once");
+  searchDown = true;
+  tokens.set(b, 700n);
+  assert.equal(await d.balance(CA, b), 700n, "the nodes refuse to search, the tier is in place");
+  assert.equal(await d.balance(CA, c), 0n);
+  searchDown = false;
 });

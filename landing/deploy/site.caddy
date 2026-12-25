@@ -3,6 +3,8 @@
 encode zstd gzip
 # The hash is the one inline script of the page, the build prints it into dist/csp.txt. deploy.sh refuses to release when they differ.
 header Content-Security-Policy "default-src 'none'; script-src 'self' 'sha256-/x7W7R75k8Roq0WaVRQX9blP4OufE5xbAdzklGxsgpw='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+# After launch deploy/launch.sh puts a file here that opens the site to search engines.
+import /opt/zqash/etc/launch/site*.caddy
 header X-Frame-Options DENY
 header Permissions-Policy "camera=(), microphone=(), geolocation=()"
 header Strict-Transport-Security "max-age=31536000"

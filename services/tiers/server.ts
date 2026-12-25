@@ -78,7 +78,7 @@ export function tiersServer(o: TiersOptions) {
       const flags = Object.keys(s.flags).filter((f) => s.flags[f] === "on");
       const common = { feeBps: p.feeBps, paused: p.paused, feeSigner: me, ticketKey: hex(o.ticketKey), assets: p.assets.map((a) => ({ asset: a.asset, minDeposit: String(a.minDeposit), room: String(a.cap > a.total ? a.cap - a.total : 0n) })), flags };
       if (!s.token.ca) return { ...common, plan: { wallets: s.beta.wallets, feeBps: fee(s.beta.feeBps, p) } };
-      return { ...common, plans: s.plans.map((x) => ({ name: x.name, minUsd: x.minUsd, ...shown(x, p) })), token: { ca: s.token.ca, symbol: s.token.symbol, decimals: (await o.desk.mint(s.token.ca)).decimals } };
+      return { ...common, plans: s.plans.map((x) => ({ name: x.name, minUsd: x.minUsd, ...shown(x, p) })), token: { ca: s.token.ca, symbol: s.token.symbol, decimals: (await o.desk.mint(s.token.ca)).decimals, ...(await o.desk.price(s).then((usd) => ({ usd }), () => ({}))) } };
     },
     "POST /v1/session": ({ body }) => o.sessions.open(body, now()),
     "POST /v1/plan": ({ body }) => plan(address(body.wallet)),

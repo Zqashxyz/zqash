@@ -3,7 +3,7 @@
 //   node scripts/rehearsal.ts <expected sha256> [--stay]     --stay: keep everything running after the user path, for the site
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createWriteStream, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
 import { AccountLayout, TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync } from "@solana/spl-token";
@@ -13,6 +13,7 @@ import { poolHealth } from "../admin/pool-view.ts";
 import { Rpc, RpcChain, poolConfig } from "../client/index.ts";
 import { loadKey } from "../src/config.ts";
 import { sleep } from "../src/log.ts";
+import { curveAddress } from "../tiers/pump.ts";
 import { finish, openAccount, readPoolFile, say, send, sol, tokenAmount, wallet } from "./_common.ts";
 
 const [sha, ...flags] = process.argv.slice(2);
@@ -27,6 +28,13 @@ writeFileSync(join(keys, "user-account.json"), exportKeyFile(AccountKey.generate
 const real = new RpcChain(new Rpc(["https://api.mainnet-beta.solana.com", "https://solana-rpc.publicnode.com"], { paceMs: 300 })), [m] = await real.accounts([ZEC_MINT]);
 const put = (k: string, lamports: number, d: Uint8Array) => writeFileSync(join(accounts, k + ".json"), JSON.stringify({ pubkey: k, account: { lamports, data: [Buffer.from(d).toString("base64"), "base64"], owner: TOKEN_PROGRAM_ID.toBase58(), executable: false, rentEpoch: 0, space: d.length } }));
 put(ZEC_MINT.toBase58(), 10_000_000, m!.data);
+/** More mints to copy, with their pump.fun curves: ZQASH_COPY_MINTS=<address,address>. */
+for (const k of (process.env.ZQASH_COPY_MINTS ?? "").split(",").filter(Boolean)) for (const a of [k, curveAddress(k)]) {
+  const [x] = await real.accounts([a]);
+  if (x) writeFileSync(join(accounts, a + ".json"), JSON.stringify({ pubkey: a, account: { lamports: 1_000_000_000, data: [Buffer.from(x.data).toString("base64"), "base64"], owner: x.owner, executable: false, rentEpoch: 0, space: x.data.length } }));
+}
+/** Ready account files, for example a snapshot of a Jupiter route: ZQASH_EXTRA_ACCOUNTS=<folder>. */
+if (process.env.ZQASH_EXTRA_ACCOUNTS) for (const n of readdirSync(process.env.ZQASH_EXTRA_ACCOUNTS)) copyFileSync(join(process.env.ZQASH_EXTRA_ACCOUNTS, n), join(accounts, n));
 for (const k of [user, main0]) {
   const d = Buffer.alloc(165);
   AccountLayout.encode({ mint: ZEC_MINT, owner: k.publicKey, amount: 600_000_000n, delegateOption: 0, delegate: PublicKey.default, state: 1, isNativeOption: 0, isNative: 0n, delegatedAmount: 0n, closeAuthorityOption: 0, closeAuthority: PublicKey.default }, d);

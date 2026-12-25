@@ -30,7 +30,7 @@ const LOG: Line[] = [
 ];
 const LIVE: Record<number, string> = { 3: "2.37", 2: "1.5", 1: "0.94" };
 const op = (o: Partial<OpView> & Pick<OpView, "kind" | "step">, left = 0): OpView => ({ id: "x", asset: 1, amount: S("1"), notBefore: left ? now() + left : 0, createdAt: left ? now() + left - 600 : 0, canCancel: true, seen: false, signature: TX[o.kind === "merge" ? "issue" : o.kind], ...o });
-const terms = { active: 4, wallets: 5, feeBps: 20, poolFeeBps: 20, flags: [] as string[] };
+const terms = { active: 4, wallets: 5, feeBps: 20, poolFeeBps: 20, paused: false, flags: [] as string[] };
 
 function full(): View {
   const bal: Record<number, bigint> = { 1: 0n, 2: 0n }, history: HistoryView[] = [], wallets = new Map<number, WalletView>();
@@ -50,7 +50,7 @@ function full(): View {
 const empty = (): View => ({ ...full(), balance: { 1: { total: 0n, available: 0n }, 2: { total: 0n, available: 0n } }, wallets: [], history: [], ops: [], terms: { ...terms, active: 0 } });
 const token = (v: View, wallets = 5) => {
   const plans = [{ name: "Free", minUsd: 0, wallets: 1, feeBps: 20 }, { name: "Holder", minUsd: 200, wallets: 5, feeBps: 10 }, { name: "Pro", minUsd: 2000, wallets: 25, feeBps: 5 }], me = plans[wallets === 5 ? 1 : 2]!;
-  v.terms = { ...v.terms!, wallets, name: me.name, usd: wallets === 5 ? 312 : 2140, tokens: wallets === 5 ? "74285714286" : "509523809524", ...(wallets === 5 && { next: plans[2]! }), plans, token: { ca: "ZQSHtest1111111111111111111111111111111test", symbol: "ZQASH", decimals: 6 } };
+  v.terms = { ...v.terms!, wallets, name: me.name, usd: wallets === 5 ? 312 : 2140, tokens: wallets === 5 ? "74285714286" : "509523809524", ...(wallets === 5 && { next: plans[2]! }), plans, token: { ca: "ZQSHtest1111111111111111111111111111111test", symbol: "ZQASH", decimals: 6, usd: 0.0042 } };
   return v;
 };
 
@@ -76,7 +76,7 @@ export const states: Record<string, Make> = {
   home: home(), "home-new": () => ({ view: empty(), main: true, nav: { page: "home" } }), "home-hidden": home({}, undefined, { acts: [[".eyeb"]] }), "home-loading": () => ({ view: { ...empty(), synced: false }, main: true, nav: { page: "home" } }), "home-offline": home({}, (v) => void (v.online = false)),
   add: home({ panel: { at: "add" } }, undefined, { acts: [[AMOUNT, "2"]] }), "add-error": home({ panel: { at: "add" } }, undefined, { acts: [[AMOUNT, "40"]] }), "add-connect": home({ panel: { at: "add" } }, undefined, { main: false, acts: [[AMOUNT, "1"]] }),
   "issue-zec": home({ panel: { at: "issue" } }, undefined, { acts: [[ZEC], [AMOUNT, "0.5"]] }), "issue-error": home({ panel: { at: "issue" } }, undefined, { acts: [[AMOUNT, "25"]] }), "issue-min": home({ panel: { at: "issue" } }, undefined, { acts: [[AMOUNT, "0.01"]] }),
-  "issue-same": home({ panel: { at: "issue" } }, (v) => void (v.balance[1] = { total: S("14"), available: S("13.999") }), { acts: [[AMOUNT, "12"]] }), "issue-limit": home({ panel: { at: "issue" } }, (v) => void (v.terms!.wallets = 4)), "issue-signin": home({ panel: { at: "issue" } }, undefined, { acts: [['[data-test="timing"]'], ['[data-test="issue"]']] }),
+  "issue-same": home({ panel: { at: "issue" } }, (v) => void (v.balance[1] = { total: S("14"), available: S("13.999") }), { acts: [[AMOUNT, "12"]] }), "add-closed": home({ panel: { at: "add" } }, (v) => void (v.terms!.paused = true)), "issue-limit": home({ panel: { at: "issue" } }, (v) => void (v.terms!.wallets = 4)), "issue-signin": home({ panel: { at: "issue" } }, undefined, { acts: [['[data-test="timing"]'], ['[data-test="issue"]']] }),
   withdraw: home({ panel: { at: "withdraw" } }, undefined, { acts: [['[data-test="to"]', W[9]!], [AMOUNT, "2"]] }), "withdraw-error": home({ panel: { at: "withdraw" } }, undefined, { acts: [['[data-test="to"]', "not-an-address"], [AMOUNT, "90"]] }),
   "op-confirm": () => ({ ...add({})(), acts: [['[data-test="continue"]']] }), "op-declined": add({ problem: "declined" }), "op-checking": add({ step: "checking" }), "op-adding": add({ step: "adding" }), "op-added": add({ step: "done", seen: true }),
   "op-proof": issue({}), "op-asking": issue({ step: "asking" }), "op-wait": issue({ step: "scheduled" }, 252), "op-sending": issue({ step: "sending" }), "op-queue": issue({ step: "sending", queue: { ahead: 3, wait: 140 } }), "op-swapping": issue({ step: "swapping", asset: 2, amount: Z("0.4") }), "op-problem": issue({ step: "sending", problem: "network" }), "op-new-proof": issue({ problem: "new-proof" }), "op-cancelled": issue({ step: "cancelled", seen: true }),

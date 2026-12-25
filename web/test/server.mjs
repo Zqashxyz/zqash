@@ -8,7 +8,7 @@ const root = new URL("..", import.meta.url).pathname;
 const type = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".woff2": "font/woff2", ".png": "image/png", ".txt": "text/plain" };
 export const serve = (port = 0, dir = "dist", page = "page") =>
   new Promise((ok) => {
-    const file = readFileSync(root + "deploy/app.caddy", "utf8"), caddy = process.env.VITE_NETWORK === "mainnet" ? file.replaceAll("https://api.devnet.solana.com", "https://solana-rpc.publicnode.com") : file;
+    const file = readFileSync(root + "deploy/app.caddy", "utf8"), caddy = process.env.VITE_NETWORK === "mainnet" ? file.replaceAll("https://api.devnet.solana.com", "https://solana-rpc.publicnode.com https://solana.api.pocket.network") : file;
     const csp = (n) => caddy.match(new RegExp(`header @${n} Content-Security-Policy "([^"]+)"`))[1];
     const s = createServer((q, r) => {
       let p = new URL(q.url, "http://x").pathname;

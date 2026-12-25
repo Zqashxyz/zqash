@@ -34,6 +34,7 @@ export function Header({ v, main, phone, go, inert }: HeaderProps) {
       {v && !v.online && <p className="off" role="status"><Spinner />Reconnecting. Your money is safe.</p>}
       <span className="sp" />
       {net && <span className="net">{net}</span>}
+      {v?.terms?.token && <Action kind="y" className="dk" run={() => go.page("tiers")} style={{ width: "auto", height: 46, borderRadius: 23 }} data-test="buy-token">Buy ${v.terms.token.symbol}</Action>}
       {/* On a phone X takes the place of the network label. */}
       <Out href={config.x} className={`rnd h hb${net ? " dk" : ""}`} aria-label="Zqash on X" data-tip="Zqash on X"><XMark /></Out>
       {v && <div className="hbw" ref={bell.box}>
@@ -48,7 +49,7 @@ export function Header({ v, main, phone, go, inert }: HeaderProps) {
         <button type="button" className="rnd h hb" aria-label="Menu" aria-haspopup="true" aria-expanded={more.open} onClick={() => more.set(!more.open)}><Icon n={more.open ? "x" : "menu"} /></button>
         {more.open && <div className="pop" role="dialog" aria-label="Menu">{who}
           {net && <p className="pi" style={{ cursor: "default" }}><i className="st" style={{ margin: "0 5px" }} />Network<span className="r">{net}</span></p>}
-          {v?.terms?.token && <button type="button" className="pi" onClick={pick(() => go.page("tiers"))} data-test="tier"><Icon n="layers" />Tiers</button>}
+          {v?.terms?.token && <button type="button" className="pi" onClick={pick(() => go.page("tiers"))} data-test="tier"><Icon n="layers" />Tiers<span className="r">Buy ${v.terms.token.symbol}</span></button>}
           <a className="pi" href={config.site.how}><Icon n="circle-question-mark" />How it works</a><a className="pi" href={config.site.faq}><Icon n="info" />FAQ</a>
           <Out href={config.x} className="pi"><XMark />X (Twitter)</Out>
           {main ? <button type="button" className="pi" onClick={pick(() => main.disconnect())}><Icon n="x" />Disconnect {main.name}</button> : <button type="button" className="pi" onClick={pick(go.connect)}><Icon n="wallet" />Connect wallet</button>}

@@ -1,5 +1,5 @@
 // The full user path in the interface, on real devnet, closing the tab at every step.
-//   node test/site.mjs <chrome> <user key> <390|1440> <screenshot folder> [site address]
+//   node test/site.mjs <chrome> <user key> <390|1440|1904> <screenshot folder> [site address]
 // Without an address it serves dist locally with the same CSP. The wallet in the page is a test one, but the signature and transactions are real.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -7,11 +7,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, SystemProgram, Transaction } from "@solana/web3.js";
 import { base58 } from "@scure/base";
-import { chromium } from "playwright-core";
+import * as playwright from "playwright-core";
 import { serve } from "./server.mjs";
 import { NET, browserArgs, injectWallet } from "./wallet.mjs";
 import { ui } from "./ui.mjs";
 
+// ZQASH_TEST_ENGINE: chromium (default), firefox or webkit from playwright, <chrome> is ignored for the last two.
+const ENGINE = process.env.ZQASH_TEST_ENGINE ?? "chromium", chromium = playwright[ENGINE], CR = ENGINE === "chromium";
 const [chrome, userPath, width, shots, remote] = process.argv.slice(2), phone = width === "390";
 mkdirSync(shots, { recursive: true });
 const user = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(userPath, "utf8")))), me = user.publicKey.toBase58();
@@ -26,15 +28,20 @@ const BANNED = /100% anonymous|untraceable|\bmixer\b|official zcash|\bfirst\b|â†
 const AMOUNT = process.env.ZQASH_TEST_DEPOSIT ?? "0.2";
 const FORCED = process.env.PRIVY_FORCED === "1";
 
+const DOWN = Number(process.env.ZQASH_TEST_NODE_DOWN ?? 0), SPARE = "solana.api.pocket.network";
 let c, p, shot = 0;
 async function start(o = {}) {
   c = await chromium.launchPersistentContext(dir, {
-    executablePath: chrome, args: browserArgs, viewport: { width: Number(width), height: phone ? 844 : 900 }, deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, isMobile: phone, acceptDownloads: true, ...o,
+    ...(CR && { executablePath: chrome, args: browserArgs }), viewport: { width: Number(width), height: phone ? 844 : width === "1904" ? 1272 : 900 }, deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, ...(ENGINE !== "firefox" && { isMobile: phone }), acceptDownloads: true, ...o,
     ...(phone && { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1" }),
   });
-  await c.grantPermissions(["clipboard-read", "clipboard-write"], { origin: url });
+  if (CR) await c.grantPermissions(["clipboard-read", "clipboard-write"], { origin: url });
+  // Only Chromium lets a test read the clipboard: elsewhere we listen to what the page writes there.
+  else await c.addInitScript(() => { const w = navigator.clipboard?.writeText; if (w) navigator.clipboard.writeText = (t) => ((globalThis.__copied = t), Promise.resolve()); });
   c.on("request", (r) => requests.push({ url: r.url(), body: r.postData() ?? "", headers: JSON.stringify(r.headers()) }));
-  c.on("console", (m) => m.type() !== "log" && problems.push(`${m.type()}: ${m.text()}`));
+  c.on("console", (m) => m.type() !== "log" && problems.push(`${m.type()}: ${m.text()} ${m.location()?.url ?? ""}`));
+  // ZQASH_TEST_NODE_DOWN=429 (or 403): the main node refuses everything, the whole path goes through the spare one.
+  if (DOWN) await c.route(NET.rpc + "/**", (r) => r.fulfill({ status: DOWN, headers: { "access-control-allow-origin": "*", "access-control-allow-headers": "*" }, contentType: "application/json", body: JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: DOWN, message: "refused" } }) }));
   await injectWallet(c, user);
   await page();
 }
@@ -55,10 +62,11 @@ async function snap(name) {
   const t = await p.locator("body").innerText(), wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   texts.add(t);
   assert.ok(!INTERNAL || !INTERNAL.test(t), `extra forbidden word on screen ${name}`);
-  assert.ok(!BANNED.test(t), `forbidden word on screen ${name}: ${t.match(BANNED)?.[0]}`);
+  // On a wide screen the guide says "Sell your tokens first": an order of steps, not a claim.
+  assert.ok(!BANNED.test(t.replaceAll("Sell your tokens first", "")), `forbidden word on screen ${name}: ${t.match(BANNED)?.[0]}`);
   if (/^welcome$/.test(name)) assert.ok(/zcash/i.test(t) && /quantum/i.test(t), `Zcash and Quantum on screen ${name}`);
   assert.ok(wide <= 0, `${name}: overflows by ${wide}px`);
-  await p.screenshot({ path: `${shots}/${width}-${String(++shot).padStart(2, "0")}-${name}.png`, fullPage: !(await p.locator("body.sheet").count()) });
+  await p.screenshot({ path: `${shots}/${CR ? "" : ENGINE + "-"}${DOWN ? "spare-" : ""}${width}-${String(++shot).padStart(2, "0")}-${name}.png`, fullPage: !(await p.locator("body.sheet").count()) });
 }
 const tap = (id) => p.locator(`[data-test="${id}"]`).click();
 const see = (text, timeout = 90_000) => p.getByText(text, { exact: false }).locator("visible=true").nth(0).waitFor({ timeout });
@@ -81,7 +89,7 @@ async function sendAndPoll(t, [k]) {
 const at = ui(() => p);
 const deny = (b) => p.evaluate((b) => void (globalThis.__deny = b), b);
 
-process.on('uncaughtException', async (e) => (await p?.screenshot({ path: `${shots}/${width}-failed.png` }).catch(() => {}), console.error(e), console.log('money of the run: node test/rescue.ts', join(dir, 'key.json'), me), process.exit(1)));
+process.on('uncaughtException', async (e) => (await p?.screenshot({ path: `${shots}/${CR ? "" : ENGINE + "-"}${DOWN ? "spare-" : ""}${width}-failed.png` }).catch(() => {}), console.error(e), console.log('money of the run: node test/rescue.ts', join(dir, 'key.json'), me), process.exit(1)));
 await start();
 log(c.browser()?.version() ?? "", url, width);
 // 1. Sign-in and the key
@@ -165,9 +173,17 @@ await see("Copy private key");
 await snap("wallet");
 await tap("copy-key");
 await see("Private key copied");
-const secret = await p.evaluate(() => navigator.clipboard.readText()), k = Keypair.fromSecretKey(base58.decode(secret));
+const secret = await p.evaluate((cr) => (cr ? navigator.clipboard.readText() : globalThis.__copied), CR), k = Keypair.fromSecretKey(base58.decode(secret));
 assert.equal(k.publicKey.toBase58(), fresh, "the key opens this very wallet");
-txs.trade = await sendAndPoll(new Transaction().add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 50_000 }), ComputeBudgetProgram.setComputeUnitLimit({ units: 1000 }), SystemProgram.transfer({ fromPubkey: k.publicKey, toPubkey: Keypair.generate().publicKey, lamports: 0.002 * LAMPORTS_PER_SOL })), [k]);
+// ZQASH_TEST_TRADE=<mint>: a real purchase and sale through Jupiter, mainnet only. =self: a transfer to itself, nothing is given away.
+const TRADE = process.env.ZQASH_TEST_TRADE;
+if (TRADE && TRADE !== "self") {
+  const { trade } = await import("./trade.mjs");
+  txs.buy = await trade(rpc, k, "So11111111111111111111111111111111111111112", TRADE, 10_000_000n);
+  log("bought on the fresh wallet", txs.buy);
+  txs.sell = await trade(rpc, k, TRADE, "So11111111111111111111111111111111111111112");
+  log("sold everything", txs.sell);
+} else txs.trade = await sendAndPoll(new Transaction().add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 50_000 }), ComputeBudgetProgram.setComputeUnitLimit({ units: 1000 }), SystemProgram.transfer({ fromPubkey: k.publicKey, toPubkey: TRADE ? k.publicKey : Keypair.generate().publicKey, lamports: 0.002 * LAMPORTS_PER_SOL })), [k]);
 log("fresh wallet", fresh, "sent a transfer by itself");
 await at.home();
 await snap("home");
@@ -182,7 +198,7 @@ await at.line("Sent back");
 await snap("returned");
 await at.home();
 // Another device: a clean profile, only the file
-const other = await chromium.launch({ executablePath: chrome, args: browserArgs }), op = await other.newPage();
+const other = await chromium.launch(CR ? { executablePath: chrome, args: browserArgs } : {}), op = await other.newPage();
 await op.goto(url);
 await op.locator('[data-test="have-key"]').click();
 await op.locator('[data-test="key-input"]').setInputFiles(keyFile);
@@ -217,14 +233,18 @@ const hits = (list, f) => list.filter((r) => f.some((x) => (r.url + r.body + r.h
 const has = (f) => hits(requests, f).map((r) => new URL(r.url).host);
 assert.deepEqual([has([key, ...forms(keyBytes)]), has([secret, ...forms(secretBytes), ...forms(secretBytes.slice(0, 32))])], [[], []]);
 const relayed = (list) => list.filter((r) => new URL(r.url).host === NET.relay && r.url.endsWith("/v1/submit"));
-assert.ok(relayed(requests).length >= 2, "requests to the relayer are in the test log");
+// Firefox and WebKit do not show requests of workers to the test: there is nothing to search in, the check stays with Chromium.
+const visible = relayed(requests).length >= 2;
+assert.ok(visible || !CR, "requests to the relayer are in the test log");
+if (!visible) log("requests of the workers are not visible in", ENGINE);
 const hosts = [...new Set(requests.map((r) => new URL(r.url).host).filter(Boolean))], knew = [...new Set(has(forms(k.publicKey.toBytes())))].sort();
-const allowed = [new URL(url).host, NET.relay, new URL(NET.rpc).host];
+// The spare node of the site is asked only when the main one does not answer.
+const allowed = [new URL(url).host, NET.relay, new URL(NET.rpc).host, SPARE];
 if (!FORCED) assert.deepEqual(hosts.filter((h) => !allowed.includes(h)), []);
-assert.deepEqual(knew, [new URL(NET.rpc).host, NET.relay].sort());
+if (visible) assert.deepEqual(knew.filter((h) => DOWN || h !== SPARE), [new URL(NET.rpc).host, NET.relay, ...(DOWN ? [SPARE] : [])].sort());
 const mine = forms(user.publicKey.toBytes()), toRelay = (l) => hits(l.filter((r) => r.url.includes(NET.relay)), mine).length;
 assert.equal(toRelay(requests.slice(0, beforeWithdraw)), 0, "before the withdrawal the relayer did not see the main wallet");
-assert.ok(toRelay(requests) > 0, "and as the withdrawal address it did: the search works");
+if (visible) assert.ok(toRelay(requests) > 0, "and as the withdrawal address it did: the search works");
 const store = await p.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, document.cookie, location.href, history.state]));
 assert.ok(![key, secret, fresh, ...forms(keyBytes)].some((s) => store.includes(s)), "page storage");
 log("network:", hosts.join(", "), "| the fresh address was seen by:", knew.join(", "), "| page storage:", store.slice(0, 160));
@@ -233,7 +253,7 @@ const seen = new Set();
 for (const s of await rpc.getSignaturesForAddress(k.publicKey)) for (const a of (await rpc.getTransaction(s.signature, { maxSupportedTransactionVersion: 1, commitment: "confirmed" })).transaction.message.staticAccountKeys ?? (await rpc.getTransaction(s.signature)).transaction.message.accountKeys) seen.add(String(a));
 assert.ok(seen.size > 5 && !seen.has(me), "the main wallet is not in the history of the fresh one");
 log("addresses in the history of the fresh wallet:", seen.size, "the main one is not among them");
-assert.deepEqual(problems, [], "console");
+assert.deepEqual(problems.filter((x) => !DOWN || !x.includes(new URL(NET.rpc).host)), [], "console");
 log("clean console, screens:", shot);
 console.log(JSON.stringify({ fresh, txs }, null, 1));
 await c.close();
