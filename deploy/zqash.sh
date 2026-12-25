@@ -8,6 +8,7 @@
 #   rollback <services|panel|web|landing>          return to the previous release
 #   copy <folder>       make a backup now, check it and download it
 #   restore <archive>   put a backup on a NEW server. Refuses if keys are already there
+#   network <mainnet|devnet>   which copy https://app.zqash.xyz shows. Both keep running
 #   status              what is running and whether it answers
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -85,6 +86,17 @@ restore)
   run "set -e; cd $root; tar -xzf backups/restore.tar.gz --no-same-owner --exclude=./MANIFEST.json; chmod 755 . etc data; chown -R 1000:1000 keys/* data/*; chmod 700 keys/* data/tiers data/admin data/background data/relay; chmod 711 keys; chmod 755 data/settings; chown -R root:root etc; chmod 600 etc/*.env*; chmod 644 etc/*.caddy etc/pool.json"
   echo "the backup is in place. Next: $0 <key> <server> all"
   ;;
+network)
+  # Mainnet: the two files that Caddy reads point to /opt/zqash-main. The devnet ones wait next to them as *.devnet.
+  case $arg in
+  mainnet) run 'set -e; cd /opt/zqash/etc; for f in app panel; do [ -s /opt/zqash-main/etc/$f.caddy ]; done; [ -e /opt/zqash-main/web/current/index.html ]
+for f in app panel; do [ -f $f.caddy.devnet ] || cp -p $f.caddy $f.caddy.devnet; echo "import /opt/zqash-main/etc/$f.caddy" > $f.caddy; done' ;;
+  devnet) run 'set -e; cd /opt/zqash/etc; for f in app panel; do [ -f $f.caddy.devnet ]; done; for f in app panel; do cp -p $f.caddy.devnet $f.caddy; rm $f.caddy.devnet; done' ;;
+  *) echo "network mainnet|devnet"; exit 1 ;;
+  esac
+  # Caddy checks the new settings itself and keeps the old ones if they are wrong.
+  run 'systemctl reload caddy && echo "caddy reloaded"'
+  ;;
 status)
   run 'for d in /opt/zqash /opt/zqash/panel /opt/zqash/backup; do (cd $d && docker compose ps --format "{{.Service}} {{.State}}"); done; for d in services panel web site; do echo "release $d: $(readlink /opt/zqash/$d/current)"; done; ls /opt/zqash/backups | tail -1; df -h / | tail -1'
   # We ask the server itself, not the domain: on a new server DNS may still point to the old one. The domain comes from its settings.
@@ -94,5 +106,5 @@ for u in ${site#app.}/ ${site#app.}/how-it-works $site/ $site/api/v1/config $sit
   [ "$2" = 0 ] && c="" || c=" (certificate is not public)"; echo "$1 https://$u$c"
 done'
   ;;
-*) sed -n 2,14p "$0"; exit 1 ;;
+*) sed -n 2,15p "$0"; exit 1 ;;
 esac

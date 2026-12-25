@@ -4,7 +4,7 @@ import lighthouse, { desktopConfig } from "lighthouse";
 
 const [chromePath, url] = process.argv.slice(2);
 const chrome = await launch({ chromePath, chromeFlags: ["--headless=new", "--no-sandbox"] });
-for (const path of ["/", "/how-it-works"]) {
+for (const path of ["/"]) {
   for (const [name, config] of [["phone", undefined], ["desktop", desktopConfig]]) {
     const { lhr } = await lighthouse(url + path, { port: chrome.port, logLevel: "error" }, config), a = lhr.audits;
     console.log(path, name, "|", Object.values(lhr.categories).map((c) => `${c.title} ${Math.round(c.score * 100)}`).join(", "), "| LCP", a["largest-contentful-paint"].displayValue, "| TBT", a["total-blocking-time"].displayValue, "| CLS", a["cumulative-layout-shift"].displayValue);

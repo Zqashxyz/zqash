@@ -9,7 +9,7 @@ Static files only: the app has no server of its own. `index.html` is the app, Ho
 | `src/worker/prover.worker.ts` | one proof, then it is closed together with its memory |
 | `src/client.ts`, `src/protocol.ts` | everything the page can ask the worker for |
 | `src/lib/wallet.ts`, `src/lib/privy.tsx` | the main wallet: Wallet Standard or Privy, one interface |
-| `src/ui/` | screens. Colors, fonts and radii: the top of `src/styles.css` |
+| `src/ui/` | screens. Colors, fonts and radii: the top of `src/app.css`. `npx vite build --mode states && node test/states.mjs` shows every screen without a network |
 
 ## Where the key lives
 
@@ -41,4 +41,4 @@ node test/lighthouse.mjs <chrome> <address>
 deploy/deploy.sh <ssh key> <root@server> [rollback]
 ```
 
-A test user needs about 0.25 SOL on devnet.
+A test user needs about 0.25 SOL on devnet. On mainnet add `VITE_NETWORK=mainnet ZQASH_TEST_RPC=<node> ZQASH_TEST_LIMIT=1 ZQASH_TEST_DEPOSIT=0.12` to `test/site.mjs`: this is real money, and every run needs a new main wallet, because tickets go to one account per wallet for 30 days. `test/with-api.mjs` serves the local build together with a real terms service.

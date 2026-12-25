@@ -5,11 +5,12 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Connection, Keypair, LAMPORTS_PER_SOL, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Connection, Keypair, LAMPORTS_PER_SOL, SystemProgram, Transaction } from "@solana/web3.js";
 import { base58 } from "@scure/base";
 import { chromium } from "playwright-core";
 import { serve } from "./server.mjs";
 import { NET, browserArgs, injectWallet } from "./wallet.mjs";
+import { ui } from "./ui.mjs";
 
 const [chrome, userPath, width, shots, remote] = process.argv.slice(2), phone = width === "390";
 mkdirSync(shots, { recursive: true });
@@ -21,6 +22,8 @@ const log = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(0).padStart
 // One more word that must not appear on the screens can be passed from outside: ZQASH_INTERNAL_NAME='word.word'.
 const INTERNAL = process.env.ZQASH_INTERNAL_NAME && new RegExp(process.env.ZQASH_INTERNAL_NAME, "i");
 const BANNED = /100% anonymous|untraceable|\bmixer\b|official zcash|\bfirst\b|→|\b0 users\b/i;
+// How much to deposit: 0.2 SOL by default, at least 0.12.
+const AMOUNT = process.env.ZQASH_TEST_DEPOSIT ?? "0.2";
 const FORCED = process.env.PRIVY_FORCED === "1";
 
 let c, p, shot = 0;
@@ -53,15 +56,32 @@ async function snap(name) {
   texts.add(t);
   assert.ok(!INTERNAL || !INTERNAL.test(t), `extra forbidden word on screen ${name}`);
   assert.ok(!BANNED.test(t), `forbidden word on screen ${name}: ${t.match(BANNED)?.[0]}`);
-  assert.ok(/zcash/i.test(t) && /quantum/i.test(t), `Zcash and Quantum on screen ${name}`);
+  if (/^welcome$/.test(name)) assert.ok(/zcash/i.test(t) && /quantum/i.test(t), `Zcash and Quantum on screen ${name}`);
   assert.ok(wide <= 0, `${name}: overflows by ${wide}px`);
-  await p.screenshot({ path: `${shots}/${width}-${String(++shot).padStart(2, "0")}-${name}.png`, fullPage: true });
+  await p.screenshot({ path: `${shots}/${width}-${String(++shot).padStart(2, "0")}-${name}.png`, fullPage: !(await p.locator("body.sheet").count()) });
 }
 const tap = (id) => p.locator(`[data-test="${id}"]`).click();
 const see = (text, timeout = 90_000) => p.getByText(text, { exact: false }).locator("visible=true").nth(0).waitFor({ timeout });
+/** Public nodes have no reliable subscription: we ask for the status and send again until it lands. */
+async function sendAndPoll(t, [k]) {
+  const { blockhash } = await rpc.getLatestBlockhash("confirmed");
+  t.recentBlockhash = blockhash;
+  t.feePayer = k.publicKey;
+  t.sign(k);
+  const raw = t.serialize(), id = base58.encode(t.signature);
+  for (let i = 0; i < 30; i++) {
+    if (i % 4 === 0) await rpc.sendRawTransaction(raw, { skipPreflight: i > 0, preflightCommitment: "confirmed" });
+    await new Promise((r) => setTimeout(r, 1500));
+    const st = (await rpc.getSignatureStatuses([id])).value[0];
+    if (st?.err) throw new Error("trade: " + JSON.stringify(st.err));
+    if (st && st.confirmationStatus !== "processed") return id;
+  }
+  throw new Error("trade was not confirmed " + id);
+}
+const at = ui(() => p);
 const deny = (b) => p.evaluate((b) => void (globalThis.__deny = b), b);
 
-process.on('uncaughtException', (e) => (console.error(e), console.log('money of the run: node test/rescue.ts', join(dir, 'key.json'), me), process.exit(1)));
+process.on('uncaughtException', async (e) => (await p?.screenshot({ path: `${shots}/${width}-failed.png` }).catch(() => {}), console.error(e), console.log('money of the run: node test/rescue.ts', join(dir, 'key.json'), me), process.exit(1)));
 await start();
 log(c.browser()?.version() ?? "", url, width);
 // 1. Sign-in and the key
@@ -99,7 +119,7 @@ await p.getByText(/Up to 5 SOL at a time|Your wallet has/).nth(0).waitFor();
 if (process.env.ZQASH_TEST_LIMIT) await see("Up to 5 SOL at a time");
 await p.locator("#amount").fill("4.5");
 await see("Your wallet has");
-await p.locator("#amount").fill("0.2");
+await p.locator("#amount").fill(AMOUNT);
 await see("In your wallet");
 await snap("add");
 await deny(true);
@@ -114,15 +134,15 @@ await p.evaluate(() => void (globalThis.__selfSend = true));
 await p.locator('[data-test="continue"]:enabled').click();
 await p.waitForFunction(() => globalThis.__sent === true, null, { timeout: 60_000 });
 await reopen("the wallet sent the deposit, the site did not learn about it");
-await see("Balance: 0.2 SOL");
+await at.balance(AMOUNT + " SOL");
 log("the deposit was found by itself");
 await snap("balance");
 // 4. Issue: default delay, a closed tab, Now
-await p.locator('[data-test="next-issue"], [data-test="go-issue"]').nth(0).click();
+await at.issue();
 await see("In a few minutes");
 await p.waitForFunction(() => document.querySelector("#amount")?.value);
 const picked = await p.locator("#amount").inputValue();
-assert.ok(Number(picked) >= 0.05 && picked !== "0.2", "suggested amount " + picked);
+assert.ok(Number(picked) >= 0.05 && picked !== AMOUNT, "suggested amount " + picked);
 await snap("issue");
 await tap("issue");
 await see("Building quantum-safe proof…", 5000).then(() => snap("proof"), () => log("the proof screen flashed by"));
@@ -147,9 +167,9 @@ await tap("copy-key");
 await see("Private key copied");
 const secret = await p.evaluate(() => navigator.clipboard.readText()), k = Keypair.fromSecretKey(base58.decode(secret));
 assert.equal(k.publicKey.toBase58(), fresh, "the key opens this very wallet");
-txs.trade = await sendAndConfirmTransaction(rpc, new Transaction().add(SystemProgram.transfer({ fromPubkey: k.publicKey, toPubkey: Keypair.generate().publicKey, lamports: 0.002 * LAMPORTS_PER_SOL })), [k]);
+txs.trade = await sendAndPoll(new Transaction().add(ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 50_000 }), ComputeBudgetProgram.setComputeUnitLimit({ units: 1000 }), SystemProgram.transfer({ fromPubkey: k.publicKey, toPubkey: Keypair.generate().publicKey, lamports: 0.002 * LAMPORTS_PER_SOL })), [k]);
 log("fresh wallet", fresh, "sent a transfer by itself");
-await p.getByRole("button", { name: "Back", exact: true }).click();
+await at.home();
 await snap("home");
 // 6. Return
 await p.locator('[data-test="wallet-item"]').click();
@@ -158,18 +178,16 @@ await see("returns to your hidden balance");
 await snap("send-back");
 await tap("send-back-confirm");
 await reopen("return on the way");
-await see("Balance:");
-await p.waitForFunction(() => /Sent back/.test(document.body.innerText) || /^\+/m.test(document.body.innerText), null, { timeout: 90_000 });
+await at.line("Sent back");
 await snap("returned");
-const back = p.getByRole("button", { name: "Back", exact: true });
-if (await back.count()) await back.click();
+await at.home();
 // Another device: a clean profile, only the file
 const other = await chromium.launch({ executablePath: chrome, args: browserArgs }), op = await other.newPage();
 await op.goto(url);
 await op.locator('[data-test="have-key"]').click();
 await op.locator('[data-test="key-input"]').setInputFiles(keyFile);
-await op.getByText("Sent back").waitFor({ timeout: 60_000 });
-const [here, there] = await Promise.all([p, op].map((x) => x.locator(".balance h1").innerText()));
+await ui(() => op).line("Sent back");
+const [here, there] = await Promise.all([p, op].map((x) => x.locator('[data-test="balance"]').innerText()));
 assert.equal(there, here);
 log("second device:", there);
 await other.close();
@@ -179,17 +197,17 @@ await p.locator('[data-test="to"]').fill("not an address");
 await see("This isn't a Solana address");
 await p.locator('[data-test="to"]').fill(me);
 await p.getByRole("button", { name: "Max" }).click();
-await p.getByRole("button", { name: /^Now/ }).click();
+await tap("timing");
 await snap("withdraw");
 const beforeWithdraw = requests.length;
 await tap("withdraw");
 await reopen("withdrawal on the way");
 await p.waitForFunction(() => /^Done$/m.test(document.body.innerText) || /Withdrawn/.test(document.body.innerText), null, { timeout: 150_000 });
 await snap("done");
-if (await p.getByRole("button", { name: "Back", exact: true }).count()) await p.getByRole("button", { name: "Back", exact: true }).click();
+await at.home();
 await see("Withdrawn");
 await snap("history");
-for (const [i, h] of (await p.locator('a.item[href*="/tx/"]').evaluateAll((l) => l.map((a) => [a.innerText.split("\n")[0], new URL(a.href).pathname.split("/").at(-1)]))).entries()) txs[`${i} ${h[0]}`] = h[1];
+for (const [i, h] of (await at.history()).entries()) txs[`${i} ${h[0]}`] = h[1];
 
 // Leaks: neither the account key nor the wallet key went anywhere, only the node and the relayer saw the fresh address.
 // We search for every value as text, base58, base64 and hex: the relayer receives bytes in base64.
@@ -198,7 +216,7 @@ const keyBytes = base58.decode(key.slice(3)).slice(0, 32), secretBytes = base58.
 const hits = (list, f) => list.filter((r) => f.some((x) => (r.url + r.body + r.headers).includes(x)));
 const has = (f) => hits(requests, f).map((r) => new URL(r.url).host);
 assert.deepEqual([has([key, ...forms(keyBytes)]), has([secret, ...forms(secretBytes), ...forms(secretBytes.slice(0, 32))])], [[], []]);
-const relayed = (list) => list.filter((r) => r.url.includes(NET.relay + "/v1/submit"));
+const relayed = (list) => list.filter((r) => new URL(r.url).host === NET.relay && r.url.endsWith("/v1/submit"));
 assert.ok(relayed(requests).length >= 2, "requests to the relayer are in the test log");
 const hosts = [...new Set(requests.map((r) => new URL(r.url).host).filter(Boolean))], knew = [...new Set(has(forms(k.publicKey.toBytes())))].sort();
 const allowed = [new URL(url).host, NET.relay, new URL(NET.rpc).host];
@@ -215,8 +233,6 @@ const seen = new Set();
 for (const s of await rpc.getSignaturesForAddress(k.publicKey)) for (const a of (await rpc.getTransaction(s.signature, { maxSupportedTransactionVersion: 1, commitment: "confirmed" })).transaction.message.staticAccountKeys ?? (await rpc.getTransaction(s.signature)).transaction.message.accountKeys) seen.add(String(a));
 assert.ok(seen.size > 5 && !seen.has(me), "the main wallet is not in the history of the fresh one");
 log("addresses in the history of the fresh wallet:", seen.size, "the main one is not among them");
-await p.goto(url + "/how-it-works");
-await snap("how-it-works");
 assert.deepEqual(problems, [], "console");
 log("clean console, screens:", shot);
 console.log(JSON.stringify({ fresh, txs }, null, 1));

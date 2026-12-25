@@ -9,6 +9,7 @@ import { Connection, Keypair, LAMPORTS_PER_SOL, PublicKey, SystemProgram, Transa
 import { chromium } from "playwright-core";
 import { front } from "./front.mjs";
 import { NET, browserArgs, injectWallet } from "./wallet.mjs";
+import { ui } from "./ui.mjs";
 
 const [chrome, bank, width, shots, url, port, only] = process.argv.slice(2), phone = width === "390", RELAY = process.env.ZQASH_TEST_RELAY_URL ?? "http://127.0.0.1:8710";
 mkdirSync(shots, { recursive: true });
@@ -26,9 +27,10 @@ const open = async () => {
   await p.goto(url);
 };
 const tap = (id) => p.locator(`[data-test="${id}"]`).click(), see = (t, timeout = 60_000) => p.getByText(t).locator("visible=true").nth(0).waitFor({ timeout });
+const at = ui(() => p);
 const snap = async (name) => {
   assert.ok((await p.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, name + ": overflows");
-  await p.screenshot({ path: `${shots}/${width}-now-${++n}-${name}.png`, fullPage: true });
+  await p.screenshot({ path: `${shots}/${width}-now-${++n}-${name}.png`, fullPage: !(await p.locator("body.sheet").count()) });
 };
 const state = async (nf1) => (await (await fetch(RELAY + "/v1/status", { method: "POST", body: JSON.stringify({ nf1 }) })).json()).state;
 const nf1s = () => [...new Set(net.log.filter((x) => x.path === "/v1/status" && x.body).map((x) => JSON.parse(x.body).nf1))];
@@ -44,13 +46,13 @@ await tap("ready-next");
 await p.locator("#amount").fill("2");
 await see("In your wallet");
 await tap("deposit");
-await see("Balance: 2 SOL");
+await at.balance("2 SOL");
 log("deposited");
 
 /** A delayed issue that the relayer already holds. */
 async function scheduled() {
   const had = new Set(nf1s());
-  await p.locator('[data-test="next-issue"], [data-test="go-issue"]').nth(0).click();
+  await at.issue();
   await p.waitForFunction(() => document.querySelector("#amount")?.value);
   await p.locator("#amount").fill("0.1");
   await tap("issue");

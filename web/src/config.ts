@@ -4,9 +4,14 @@ import type { PoolFile } from "../../services/client/pool.ts";
 
 export interface WalletApp {
   name: string;
-  /** name in Wallet Standard */
-  standard: string;
-  install: string;
+  /** a shorter name for a small tile */
+  label?: string;
+  url: string;
+  icon: string;
+  /** Name in Wallet Standard. Absent: a trading terminal, you cannot connect with it, only import a key into it. */
+  standard?: string;
+  install?: string;
+  terminal?: boolean;
   /** open the site inside a mobile wallet */
   browse?: (url: string) => string;
   /** where to click to add a fresh wallet */
@@ -28,24 +33,26 @@ export const config = {
   /** "wallet": straight through the wallet. "privy": through Privy, once Solana sign-in is on in its settings. */
   login: (import.meta.env?.VITE_LOGIN === "privy" ? "privy" : "wallet") as "wallet" | "privy",
   privyAppId: import.meta.env?.VITE_PRIVY_APP_ID ?? "",
-  /** X address. Empty: the button is visible but leads nowhere. */
   x: "https://x.com/Zqashxyz",
+  /** The landing page and its sections. */
+  site: { home: "https://zqash.xyz/", how: "https://zqash.xyz/how-it-works", faq: "https://zqash.xyz/#faq" },
   /** Random issue delay, seconds. */
   delay: { min: 120, max: 600 },
   assets: {
     1: { symbol: "SOL", decimals: 9, minDeposit: 100_000_000n, minIssue: 50_000_000n, ladder: ["0.05", "0.1", "0.2", "0.3", "0.5", "1", "2", "3", "5", "10", "20", "50"] },
     2: { symbol: "ZEC", decimals: 8, minDeposit: 1_000_000n, minIssue: 500_000n, ladder: ["0.005", "0.01", "0.02", "0.05", "0.1", "0.2", "0.5", "1", "2", "5", "10"] },
   },
-  /** Key import into these four was checked by hand. The commented ones wait for a manual check: until then they are not even in the build. */
+  /** Where a fresh wallet can be used. The order is the order on the screen. */
   wallets: [
-    { name: "Phantom", standard: "Phantom", install: "https://phantom.com/download", browse: (u) => `https://phantom.app/ul/browse/${enc(u)}?ref=${enc(u)}`, steps: ["Tap your avatar, then Manage Accounts", "Tap +, then Import Private Key", "Choose Solana, paste the key, tap Import"] },
-    { name: "Solflare", standard: "Solflare", install: "https://solflare.com/download", browse: (u) => `https://solflare.com/ul/v1/browse/${enc(u)}?ref=${enc(u)}`, steps: ["New to Solflare? Create a wallet there before you import", "Tap the wallet name, Add wallet, Import existing wallets", "Choose Private key, paste it and import"] },
-    { name: "Backpack", standard: "Backpack", install: "https://backpack.app/download", browse: (u) => `https://backpack.app/ul/v1/browse/${enc(u)}?ref=${enc(u)}`, steps: ["Open the wallet list, then Add new Solana wallet", "Choose Import, then Private key", "Paste the key, tap Import"] },
-    { name: "Jupiter Wallet", standard: "Jupiter", install: "https://jup.ag/mobile", steps: ["Tap Add New Wallet, then Import Existing Wallet", "Choose Private Key", "Paste the key, tap Next, then Confirm"] },
-    // { name: "Axiom", standard: "", install: "", steps: ["Portfolio, then Wallets", "Import Wallet", "Paste the key"] },
-    // { name: "Trojan", standard: "", install: "", steps: ["Wallets, then Import Wallet", "Paste the key", "+ Import Wallet"] },
-    // { name: "GMGN", standard: "", install: "", steps: ["Wallet Manager, then Import wallet", "Paste the key"] },
-    // { name: "Terminal", standard: "", install: "", steps: ["Wallets, then Import wallet", "Choose Solana", "Paste the key"] },
+    { name: "Phantom", url: "https://phantom.com", icon: "/logos/phantom.svg", standard: "Phantom", install: "https://phantom.com/download", browse: (u) => `https://phantom.app/ul/browse/${enc(u)}?ref=${enc(u)}`, steps: ["Tap your avatar, then Manage Accounts", "Tap +, then Import Private Key", "Choose Solana, paste the key, tap Import"] },
+    { name: "Solflare", url: "https://solflare.com", icon: "/logos/solflare.svg", standard: "Solflare", install: "https://solflare.com/download", browse: (u) => `https://solflare.com/ul/v1/browse/${enc(u)}?ref=${enc(u)}`, steps: ["New to Solflare? Create a wallet there before you import", "Tap the wallet name, Add wallet, Import existing wallets", "Choose Private key, paste it and import"] },
+    { name: "Backpack", url: "https://backpack.app", icon: "/logos/backpack.svg", standard: "Backpack", install: "https://backpack.app/download", browse: (u) => `https://backpack.app/ul/v1/browse/${enc(u)}?ref=${enc(u)}`, steps: ["Open the wallet list, then Add new Solana wallet", "Choose Import, then Private key", "Paste the key, tap Import"] },
+    { name: "Jupiter Wallet", label: "Jupiter", url: "https://jup.ag", icon: "/logos/jupiter.svg", standard: "Jupiter", install: "https://jup.ag/mobile", steps: ["Tap Add New Wallet, then Import Existing Wallet", "Choose Private Key", "Paste the key, tap Next, then Confirm"] },
+    { name: "Axiom", url: "https://axiom.trade", icon: "/logos/axiom.svg", terminal: true, steps: ["Portfolio, then Wallets", "Import Wallet", "Paste the key"] },
+    { name: "GMGN", url: "https://gmgn.ai", icon: "/logos/gmgn.png", terminal: true, steps: ["Wallet Manager, then Import wallet", "Paste the key"] },
+    { name: "Terminal", url: "https://trade.padre.gg", icon: "/logos/terminal.svg", terminal: true, steps: ["Wallets, then Import wallet", "Choose Solana", "Paste the key"] },
+    // An empty slot matters: in a taken one the key replaces the wallet that was there.
+    { name: "BasedBot", url: "https://basedbot.app", icon: "/logos/basedbot.svg", terminal: true, steps: ["Wallet, then an empty slot", "Import a wallet", "Paste the key"] },
   ] as WalletApp[],
 };
 const suffix = config.pool.cluster === "mainnet" ? "" : `?cluster=${config.pool.cluster}`;

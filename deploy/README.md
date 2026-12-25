@@ -77,6 +77,8 @@ The second copy lives in `/opt/zqash-main`: its own keys, data, ports (8810, 881
 | Bring our own money home | `../deploy/collect.sh`, a plan without `--go` |
 | Close the program forever | `scripts/close-program.ts`. Refuses while the pool owes anything |
 
+`deploy/zqash.sh <ssh key> <root@server> network mainnet` makes https://app.zqash.xyz show this copy, `network devnet` returns the devnet one. Releases of either copy do not switch it.
+
 The upgrade key and the admin key never go to the server.
 
 ## What was tested

@@ -1,28 +1,29 @@
+@font-face { font-family: Figtree; src: url(figtree.woff2) format("woff2"); font-weight: 300 900; font-display: swap; }
 @font-face { font-family: Inter; src: url(inter.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
-:root { --ink: #1b1a1a; --sub: #56534f; --muted: #696661; --cream: #fbfaf9; --soft: #f7f4ef; --gold: #ffc931; --line: rgba(27, 26, 26, 0.12); --bad: #b3261e; --ok: #1f7a3d; color: var(--ink); font: 15px/22px Inter, sans-serif; -webkit-font-smoothing: antialiased; }
+:root { --ink: #1b1a1a; --sub: #56534f; --muted: #696661; --cream: #f6f2e8; --card: #fbfaf6; --soft: #f4f0e7; --gold: #ffc931; --line: rgba(27, 26, 26, 0.12); --bad: #a3260f; --ok: #1f7a3d; color: var(--ink); font: 15px/22px Inter, sans-serif; -webkit-font-smoothing: antialiased; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--cream); }
 h1, h2, p { margin: 0; }
-h1 { font-size: 22px; line-height: 28px; font-weight: 600; }
-h2 { font-size: 16px; font-weight: 600; margin-bottom: 14px; }
-header { display: flex; align-items: center; gap: 12px; padding: 14px 24px; background: #fff; border-bottom: 1px solid var(--line); }
+h1 { font: 450 26px/32px Figtree, Inter, sans-serif; letter-spacing: -0.01em; }
+h2 { font-size: 16px; font-weight: 500; margin-bottom: 14px; }
+header { display: flex; align-items: center; gap: 12px; padding: 18px 24px 10px; }
 header img { width: 28px; height: 28px; }
 header b { flex: 1; }
-nav { display: flex; gap: 4px; overflow-x: auto; padding: 8px 20px; background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
-nav a { padding: 8px 12px; border-radius: 8px; color: var(--sub); text-decoration: none; white-space: nowrap; }
-nav a:hover { background: var(--soft); }
+nav { display: flex; gap: 4px; overflow-x: auto; padding: 8px 20px; background: var(--cream); position: sticky; top: 0; z-index: 2; }
+nav a { padding: 9px 16px; border-radius: 20px; color: var(--sub); text-decoration: none; white-space: nowrap; }
+nav a:hover { background: #fff; }
 nav a.on { background: var(--ink); color: #fff; }
 nav i { font-style: normal; background: var(--bad); color: #fff; border-radius: 9px; font-size: 12px; padding: 1px 7px; margin-left: 6px; }
 main { max-width: 1080px; margin: 0 auto; padding: 24px; display: grid; gap: 18px; }
-.card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 20px; min-width: 0; }
+.card { background: var(--card); border: 0; border-radius: 26px; padding: 20px; min-width: 0; }
 .grid { display: grid; gap: 18px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
 .fields { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: end; }
 label { display: grid; gap: 5px; color: var(--sub); font-size: 13px; line-height: 18px; min-width: 0; }
 label.wide { grid-column: 1 / -1; }
-input, select, textarea { font: 15px/22px Inter, sans-serif; color: var(--ink); width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; min-width: 0; }
+input, select, textarea { font: 15px/22px Inter, sans-serif; color: var(--ink); width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 14px; background: #fff; min-width: 0; }
 textarea { min-height: 84px; font-size: 13px; resize: vertical; }
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid #8a6500; outline-offset: 1px; }
-button { font: 600 14px/20px Inter, sans-serif; padding: 9px 16px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); cursor: pointer; min-height: 40px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+button { font: 500 14px/20px Inter, sans-serif; padding: 9px 16px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); cursor: pointer; min-height: 40px; }
 button:hover { background: var(--soft); }
 button.main { background: var(--gold); border-color: var(--gold); }
 button.main:hover { filter: brightness(0.96); }
@@ -44,7 +45,7 @@ td input { min-width: 84px; }
 .pill { display: inline-block; padding: 1px 9px; border-radius: 9px; font-size: 12px; font-weight: 600; background: var(--soft); }
 .pill.critical { background: var(--bad); color: #fff; }
 .pill.warning { background: var(--gold); }
-#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 11px 18px; border-radius: 10px; max-width: calc(100vw - 32px); z-index: 5; }
+#toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 11px 18px; border-radius: 20px; max-width: calc(100vw - 32px); z-index: 5; }
 #toast.bad { background: var(--bad); color: #fff; }
 .login { max-width: 360px; margin: 16vh auto 0; padding: 0 16px; }
 .login form { display: grid; gap: 14px; }

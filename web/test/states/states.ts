@@ -1,0 +1,88 @@
+// Every screen of the app as data. Amounts agree with each other: the balance follows from the history. Addresses and signatures are real ones from devnet.
+import { parse } from "../../src/lib/money.ts";
+import type { Nav } from "../../src/lib/nav.ts";
+import type { HistoryView, OpView, View, WalletView } from "../../src/protocol.ts";
+
+export interface State {
+  view: View | null;
+  /** main wallet connected */
+  main: boolean;
+  nav: Nav;
+  boot?: "never" | "fail";
+  found?: boolean;
+  /** what the driver does after opening: selector and text, or a click */
+  acts?: [string, string?][];
+}
+export const S = (x: string) => parse(x, 1)!, Z = (x: string) => parse(x, 2)!;
+export const MAIN = "38xAPcdYa5WBw1Af1Sz83xpUzHcWaks11EehmNRqDPPb";
+const W = ["7UWAb7Gk69LGKQz5L2U8m2Mg9B4Y85eGxoxqDRmrttcZ", "GpBWzPGawYRFA8FJPxG86mwka4YLrn8REoNHmH8aEDTP", "uw5GhFaKbVpn4UPZaspYh3ctuEPDYNnF6REbSHaUDkQ", "5b3DDPzRdPbv6i28HDE4PsC5v3UhNKPTbLDYFXRLcj9w", "5ydAenYBZDRTNhg4a9qRgGNX3gM4CVgRVDQ9FQ4LAGqA", "BMyeJPTkFtyD4LFwWk7WsYAsjCntHbP4nt4m4hVugeos", "5G2T3hwLVyNh7me58Qofr9BanFYZACKBxFVHNtDyEzbu", "FkAkgq97Fm5u1mGUxkyjZPYRPweGV1iYi3kMpTzQMLrc", "E5Ywhx6aeWYJGgiyQrRc5pUwJrgotP9HCtBefJpWr4vp", "8EcYxY38TEUmYjYnp6doZG6c9wa3ydA2N7vbiCV3Uq9V", "Z6AHEA9cEKydQe9MnxgJExqQaxqpPqo2ER7DDigFbum"];
+const TX: Record<HistoryView["type"], string> = {
+  deposit: "Yq18CBB6zAr3QG4XmMzQqHcnK2ibXguTZ2eYB4MDznTRuJP8CaV8znckMP47oPuaS8Vcns4GJwKhiSm9sjfFsjm", issue: "5euVcaetQnrtCDVSFKoR1fpor9fwxhw2kvENg62XWQ2SBip7oW82nMXjsMnAWzKXNaQHvAdG4ad9H5v1Z47rMpb8", return: "2FuV3hnxYHDg8gTXhh7wLUbkmrC2mj343sZuaZLh69C9GaJgsXkMhqDFe8sBww9xWu3zgQL6319iVcoq4ntfXF2h",
+  withdraw: "55532zp21K3LcUWVj5dba2Ft53QMvog4zewphSQu79aAq6neFJbBGvMrTUNjcVLvoShkCCSU7BJhNLi4csq2ASqo", convert: "2F1U5XX2aTAP3Bq4ishGDhGwXZoGxhvvvNgoQBnfCfmb4EaGGWuTz8ZidQ9m9uDf16bAKZGiktCkwapxMHHrtcvJ", refund: "3ikGSXFD8JSUmX69cUDshgLsfxMV4xGeLyFfrHyoKHC3otKhHH9GMfWDwRJbnUGrHySKhySz7bxvKhUZSM9av9zZ",
+};
+const FEE: Record<number, bigint> = { 1: S("0.001"), 2: Z("0.0004") };
+const at = (day: number, h: number, m: number) => Date.UTC(2026, 11, day, h, m) / 1000, TODAY = at(24, 21, 0), now = () => Math.floor(Date.now() / 1000);
+type Line = [day: number, h: number, m: number, type: HistoryView["type"], asset: number, amount: string, wallet?: number, out?: string];
+const LOG: Line[] = [
+  [8, 14, 2, "deposit", 1, "12"], [8, 14, 31, "issue", 1, "2", 10], [9, 9, 12, "deposit", 2, "3"], [12, 18, 44, "issue", 1, "3", 9], [14, 11, 5, "return", 1, "1.82", 9], [15, 16, 20, "return", 1, "2.64", 10], [15, 17, 2, "refund", 2, "0.5"], [16, 13, 36, "convert", 2, "1", undefined, "2.6"], [17, 20, 11, "withdraw", 1, "4"],
+  [19, 19, 8, "issue", 1, "1", 8], [20, 10, 24, "return", 1, "1.2", 8], [20, 12, 40, "issue", 1, "2", 7], [21, 9, 55, "return", 1, "3.4", 7], [21, 15, 17, "issue", 2, "0.75", 6, "1.95"], [22, 14, 48, "return", 1, "1.35", 6], [22, 16, 3, "issue", 1, "3", 5], [23, 10, 31, "return", 1, "2.9", 5], [23, 13, 9, "issue", 1, "2", 3], [23, 22, 15, "issue", 1, "1", 4],
+  [24, 9, 26, "return", 1, "1.599", 4], [24, 11, 52, "issue", 1, "1.5", 2], [24, 17, 32, "issue", 2, "0.5", 1, "1.3"],
+];
+const LIVE: Record<number, string> = { 3: "2.37", 2: "1.5", 1: "0.94" };
+const op = (o: Partial<OpView> & Pick<OpView, "kind" | "step">, left = 0): OpView => ({ id: "x", asset: 1, amount: S("1"), notBefore: left ? now() + left : 0, createdAt: left ? now() + left - 600 : 0, canCancel: true, seen: false, signature: TX[o.kind === "merge" ? "issue" : o.kind], ...o });
+const terms = { active: 4, wallets: 5, feeBps: 20, poolFeeBps: 20, flags: [] as string[] };
+
+function full(): View {
+  const bal: Record<number, bigint> = { 1: 0n, 2: 0n }, history: HistoryView[] = [], wallets = new Map<number, WalletView>();
+  for (const [d, h, m, type, asset, text, w, out] of LOG) {
+    const amount = parse(text, asset)!, time = at(d, h, m);
+    if (type === "deposit" || type === "return") bal[asset]! += amount;
+    if (type === "issue" || type === "withdraw" || type === "convert") bal[asset]! -= amount + FEE[asset]!;
+    if (type === "convert") bal[1]! += S(out!);
+    history.unshift({ type, asset, amount, time, signature: TX[type], ...(out && { amountOut: S(out) }), ...(w !== undefined && { address: W[w]!, walletIndex: w }) });
+    if (type === "issue") wallets.set(w!, { index: w!, address: W[w!]!, state: "active", balance: LIVE[w!] ? S(LIVE[w!]!) : amount, issued: out ? S(out) : amount, time });
+    if (type === "return") Object.assign(wallets.get(w!)!, { state: "returned", balance: 0n });
+  }
+  const list = [...wallets.values()].sort((a, b) => b.time - a.time), out = S("1") + FEE[1]!;
+  list.unshift({ index: 0, address: W[0]!, state: "coming", issued: S("1"), time: TODAY });
+  return { backedUp: true, synced: true, online: true, balance: { 1: { total: bal[1]!, available: bal[1]! - out }, 2: { total: bal[2]!, available: bal[2]! } }, relayFee: FEE, wallets: list, history, ops: [op({ id: "wait", kind: "issue", step: "scheduled", to: W[0]!, walletIndex: 0 }, 252)], terms: { ...terms } };
+}
+const empty = (): View => ({ ...full(), balance: { 1: { total: 0n, available: 0n }, 2: { total: 0n, available: 0n } }, wallets: [], history: [], ops: [], terms: { ...terms, active: 0 } });
+const token = (v: View, wallets = 5) => {
+  const plans = [{ name: "Free", minUsd: 0, wallets: 1, feeBps: 20 }, { name: "Holder", minUsd: 200, wallets: 5, feeBps: 10 }, { name: "Pro", minUsd: 2000, wallets: 25, feeBps: 5 }], me = plans[wallets === 5 ? 1 : 2]!;
+  v.terms = { ...v.terms!, wallets, name: me.name, usd: wallets === 5 ? 312 : 2140, tokens: wallets === 5 ? "74285714286" : "509523809524", ...(wallets === 5 && { next: plans[2]! }), plans, token: { ca: "ZQSHtest1111111111111111111111111111111test", symbol: "ZQASH", decimals: 6 } };
+  return v;
+};
+
+type Make = () => State;
+const start = (o: Partial<State> = {}, main = false): Make => () => ({ view: null, main, nav: { page: "home" }, ...o });
+const saving = (acts: State["acts"]): Make => () => ({ view: { ...empty(), backedUp: false }, main: true, nav: { page: "home" }, ...(acts && { acts }) });
+const home = (nav: Partial<Nav> = {}, edit?: (v: View) => void, o: Partial<State> = {}): Make => () => { const v = full(); edit?.(v); return { view: v, main: true, nav: { page: "home", ...nav }, ...o }; };
+const add = (o: Partial<OpView>, main = true): Make => home({ panel: { at: "op", id: "d" } }, (v) => void v.ops.unshift(op({ id: "d", kind: "deposit", step: "wallet", amount: S("2"), from: MAIN, ...o })), { main });
+const issue = (o: Partial<OpView>, left = 0, edit?: (v: View) => void): Make => home({ panel: { at: "op", id: "wait" } }, (v) => { v.ops = [op({ id: "wait", kind: "issue", step: "proof", to: W[0]!, walletIndex: 0, ...o }, left)]; edit?.(v); });
+const other = (o: Partial<OpView>): Make => home({ panel: { at: "op", id: "r" } }, (v) => void v.ops.unshift(op({ id: "r", kind: "return", step: "done", seen: true, ...o })));
+const wallet = (sel: number, app?: string, acts: State["acts"] = []): Make => home({ page: "wallets", sel, det: true }, undefined, { acts: [...(app ? [[`.app-t:has-text("${app}")`]] as [string][] : []), ...acts] });
+const ready = (found: boolean): Make => home({ panel: { at: "op", id: "wait" } }, (v) => {
+  Object.assign(v.wallets[0]!, { state: "active", balance: S("1") });
+  v.balance[1] = { total: S("8.999"), available: S("8.999") };
+  v.history.unshift({ type: "issue", asset: 1, amount: S("1"), address: W[0]!, walletIndex: 0, signature: TX.issue, time: TODAY });
+  v.ops = [op({ id: "wait", kind: "issue", step: "done", to: W[0]!, walletIndex: 0 })];
+}, { found });
+const AMOUNT = "#amount", ZEC = '[data-test="coin"]';
+
+export const states: Record<string, Make> = {
+  welcome: start(), connect: start({ nav: { page: "home", start: "connect" } }), create: start({}, true), "save-key": saving([]), "save-key-2": saving([['[data-test="save-key"]']]), "save-key-wrong": saving([['[data-test="save-key"]'], ['[data-test="key-input"]', "old-key.json"]]),
+  "open-account": start({ nav: { page: "home", start: "restore" } }), "open-password": start({ nav: { page: "home", start: "restore" }, acts: [['[data-test="key-input"]', "zqash-account-key.json"]] }), ready: () => ({ view: empty(), main: true, nav: { page: "home", start: "ready" } }), boot: start({ boot: "never" }), blocked: start({ boot: "fail" }),
+  home: home(), "home-new": () => ({ view: empty(), main: true, nav: { page: "home" } }), "home-hidden": home({}, undefined, { acts: [[".eyeb"]] }), "home-loading": () => ({ view: { ...empty(), synced: false }, main: true, nav: { page: "home" } }), "home-offline": home({}, (v) => void (v.online = false)),
+  add: home({ panel: { at: "add" } }, undefined, { acts: [[AMOUNT, "2"]] }), "add-error": home({ panel: { at: "add" } }, undefined, { acts: [[AMOUNT, "40"]] }), "add-connect": home({ panel: { at: "add" } }, undefined, { main: false, acts: [[AMOUNT, "1"]] }),
+  "issue-zec": home({ panel: { at: "issue" } }, undefined, { acts: [[ZEC], [AMOUNT, "0.5"]] }), "issue-error": home({ panel: { at: "issue" } }, undefined, { acts: [[AMOUNT, "25"]] }), "issue-min": home({ panel: { at: "issue" } }, undefined, { acts: [[AMOUNT, "0.01"]] }),
+  "issue-same": home({ panel: { at: "issue" } }, (v) => void (v.balance[1] = { total: S("14"), available: S("13.999") }), { acts: [[AMOUNT, "12"]] }), "issue-limit": home({ panel: { at: "issue" } }, (v) => void (v.terms!.wallets = 4)), "issue-signin": home({ panel: { at: "issue" } }, undefined, { acts: [['[data-test="timing"]'], ['[data-test="issue"]']] }),
+  withdraw: home({ panel: { at: "withdraw" } }, undefined, { acts: [['[data-test="to"]', W[9]!], [AMOUNT, "2"]] }), "withdraw-error": home({ panel: { at: "withdraw" } }, undefined, { acts: [['[data-test="to"]', "not-an-address"], [AMOUNT, "90"]] }),
+  "op-confirm": () => ({ ...add({})(), acts: [['[data-test="continue"]']] }), "op-declined": add({ problem: "declined" }), "op-checking": add({ step: "checking" }), "op-adding": add({ step: "adding" }), "op-added": add({ step: "done", seen: true }),
+  "op-proof": issue({}), "op-asking": issue({ step: "asking" }), "op-wait": issue({ step: "scheduled" }, 252), "op-sending": issue({ step: "sending" }), "op-queue": issue({ step: "sending", queue: { ahead: 3, wait: 140 } }), "op-swapping": issue({ step: "swapping", asset: 2, amount: Z("0.4") }), "op-problem": issue({ step: "sending", problem: "network" }), "op-new-proof": issue({ problem: "new-proof" }), "op-cancelled": issue({ step: "cancelled", seen: true }),
+  "op-refunded": issue({ step: "refunded", asset: 2, amount: Z("0.4"), seen: true }, 0, (v) => { v.wallets.shift(); v.terms!.active--; }), "op-returning": other({ step: "adding", seen: false, amount: S("2.37"), walletIndex: 3 }), "op-returned": other({ amount: S("1.599"), walletIndex: 4 }), "op-withdrawn": other({ kind: "withdraw", amount: S("4"), to: W[9]! }),
+  reveal: ready(false), "reveal-found": ready(true),
+  wallets: home({ page: "wallets" }), wallet: wallet(2), "wallet-terminal": wallet(2, "Axiom"), "wallet-basedbot": wallet(2, "BasedBot"), "wallet-key": wallet(2, "Backpack", [['[data-test="copy-key"]']]), "wallet-coming": wallet(0), "wallet-returned": wallet(4),
+  "send-back-pick": home({ panel: { at: "pick" } }), "send-back": home({ panel: { at: "confirm", index: 3 } }), "send-back-tokens": home({ panel: { at: "confirm", index: 2 } }),
+  history: home({ page: "history" }), "account-key": home({ page: "key" }), "sign-out": home({ page: "key", sure: true }), tiers: home({ page: "tiers" }, (v) => void token(v), { acts: [[AMOUNT, "2"]] }), "tiers-bought": home({ page: "tiers" }, (v) => void token(v, 25)), "tiers-guest": home({ page: "tiers" }, (v) => { token(v); const { name: _, next: __, ...t } = v.terms!; v.terms = t; }, { main: false }),
+};

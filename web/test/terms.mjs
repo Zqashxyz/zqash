@@ -10,6 +10,7 @@ import { Connection, Keypair, SystemProgram, Transaction, sendAndConfirmTransact
 import { chromium } from "playwright-core";
 import { serve } from "./server.mjs";
 import { injectWallet } from "./wallet.mjs";
+import { ui } from "./ui.mjs";
 
 const [chrome, richPath, shots, rpcUrl, site, admin, passwordPath, ca, width = "1440"] = process.argv.slice(2), phone = width === "390", size = phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, local = site === "local";
 mkdirSync(shots, { recursive: true });
@@ -56,7 +57,7 @@ process.on("uncaughtException", async (e) => {
   console.log("network:", bad.slice(-20).join("\n"));
   console.log("console:", problems.slice(-10).join("\n"));
   console.log("screen:", await p.locator("body").innerText().catch(() => "none"));
-  await p.screenshot({ path: shots + "/failed.png", fullPage: true }).catch(() => {});
+  await p.screenshot({ path: shots + "/failed.png", fullPage: !(await p.locator("body.sheet").count()) }).catch(() => {});
   await setToken({ ...before, ca: "" }).catch((x) => console.log("CA not removed:", x.message));
   console.log("money of the run: node test/rescue.ts", keyFile, user.publicKey.toBase58());
   process.exit(1);
@@ -72,9 +73,15 @@ let n = 0;
 const snap = async (name) => {
   await p.waitForTimeout(200);
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ": wider than the screen");
-  await p.screenshot({ path: `${shots}/tiers-${width}-${String(++n).padStart(2, "0")}-${name}.png`, fullPage: true });
+  await p.screenshot({ path: `${shots}/tiers-${width}-${String(++n).padStart(2, "0")}-${name}.png`, fullPage: !(await p.locator("body.sheet").count()) });
 };
-const home = async () => { const b = p.getByRole("button", { name: "Back", exact: true }); if (await b.count()) await b.click(); };
+const { home, balance } = ui(() => p);
+/** How many wallets are in use: the account card on a computer, the Wallets page on a phone. */
+const inUse = async (n, of, timeout) => {
+  if (phone) await p.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Wallets" }).click();
+  await see(`${n} of ${of} ${phone ? "" : of === 1 ? "wallet " : "wallets "}in use`, timeout);
+  if (phone) await home();
+};
 const TOKEN = /\btiers?\b|\btoken\b|\bholder\b|\bupgrade\b|\bbuy\b|\$zqash/i;
 
 await p.goto(url);
@@ -88,17 +95,17 @@ await tap("ready-next");
 await p.locator("#amount").fill("0.11");
 await see("Fee 0.2%");
 await tap("deposit");
-await see("Balance: 0.11 SOL");
+await balance("0.11 SOL");
 assert.equal(messages, 1, "one sign-in, on deposit");
 await tap("next-issue");
 await p.waitForFunction(() => document.querySelector("#amount")?.value); // the site filled in its own amount, typing is possible now
 await p.locator("#amount").fill("0.05");
-await p.getByRole("button", { name: /^Now/ }).click();
+await tap("timing");
 await tap("issue");
 await p.locator('[data-test="reveal"]').waitFor({ timeout: 120_000 });
 await tap("use-wallet");
 await home();
-await p.locator('[data-test="wallet-item"]').waitFor();
+await p.locator('[data-test="wallet-item"][data-state="active"]').waitFor();
 assert.ok(!TOKEN.test(await p.locator("body").innerText()), "not a word about the token in beta");
 await p.waitForTimeout(3000);
 await tap("go-issue");
@@ -112,9 +119,9 @@ say("beta: one sign-in, no second wallet, not a word about the token");
 await setToken({ ...before, ca, symbol: "ZQASH", testPriceUsd: 0.01, testSolUsd: 42_000 });
 await p.waitForTimeout(500);
 await p.reload();
-await see("Free");
-await p.waitForFunction(() => /1 of 1 wallet in use/.test(document.body.innerText));
+await inUse(1, 1);
 await snap("home-free");
+if (phone) await p.getByRole("button", { name: "Menu" }).click();
 await tap("tier");
 await see("You're on Free");
 await p.locator("#amount").fill("0.005");
@@ -130,36 +137,36 @@ await see("You're on Holder");
 await snap("bought");
 assert.equal(messages, 1, "no second sign-in after the purchase");
 await home();
-await see("1 of 5 wallets in use");
+await inUse(1, 5);
 await tap("go-add");
 await p.locator("#amount").fill("0.1");
 await see("Fee 0.1%");
 await snap("holder-fee");
 await tap("deposit");
-await p.waitForFunction(() => /Balance: 0\.15[0-9]* SOL/.test(document.body.innerText), null, { timeout: 90_000 });
+await balance(/^0\.15\d* SOL$/);
 say("purchase in the interface: Holder at once, fee 0.1%");
 await tap("next-issue");
 await p.waitForFunction(() => document.querySelector("#amount")?.value); // the site filled in its own amount, typing is possible now
 await p.locator("#amount").fill("0.05");
-await p.getByRole("button", { name: /^Now/ }).click();
+await tap("timing");
 await tap("issue");
 await p.locator('[data-test="reveal"]').waitFor({ timeout: 120_000 });
 await tap("use-wallet");
 await home();
-await see("2 of 5 wallets in use");
+await inUse(2, 5);
 await snap("home-holder");
 say("second wallet with a Holder ticket");
 // A return frees a slot
-await p.locator('[data-test="wallet-item"]').first().click();
+await p.locator('[data-test="wallet-item"][data-state="active"]').first().click();
 await tap("send-back");
 await tap("send-back-confirm");
 await p.waitForFunction(() => /^\+/m.test(document.body.innerText), null, { timeout: 90_000 });
 await home();
-await see("1 of 5 wallets in use", 60_000);
+await inUse(1, 5, 60_000);
 say("the wallet was returned, the slot is free");
-await p.waitForFunction(() => document.querySelectorAll('[data-test="wallet-item"]').length === 1, null, { timeout: 60_000 });
+await p.waitForFunction(() => document.querySelectorAll('[data-test="wallet-item"][data-state="active"]').length === 1, null, { timeout: 60_000 });
 // Money back
-await p.locator('[data-test="wallet-item"]').first().click();
+await p.locator('[data-test="wallet-item"][data-state="active"]').first().click();
 await tap("send-back");
 await tap("send-back-confirm");
 await p.waitForFunction(() => /^\+/m.test(document.body.innerText), null, { timeout: 90_000 });
@@ -167,13 +174,13 @@ await home();
 await tap("go-withdraw");
 await p.locator('[data-test="to"]').fill(user.publicKey.toBase58());
 await p.getByRole("button", { name: "Max" }).click();
-await p.getByRole("button", { name: /^Now/ }).click();
+await tap("timing");
 await tap("withdraw");
 await p.waitForFunction(() => /^Done$/m.test(document.body.innerText), null, { timeout: 150_000 });
 await home();
 
 // Who saw what
-const main = user.publicKey.toBase58(), wallets = [...new Set(await p.locator('a.item[href*="/tx/"] small').allInnerTexts())].filter((x) => x.startsWith("Wallet"));
+const main = user.publicKey.toBase58(), wallets = [...new Set(await p.locator('#left a.row[href*="/tx/"] small').allInnerTexts())].filter((x) => x.startsWith("Wallet"));
 const toApi = requests.filter((r) => new URL(r.url).pathname.startsWith("/api/")), toRelay = requests.filter((r) => /\/v1\/(submit|ticket\/return)/.test(r.url));
 const tickets = toRelay.flatMap((r) => r.body.match(/"nonce":[^}]*?"([\w+/=]{40,})"/)?.[1] ?? []);
 assert.ok(toApi.some((r) => r.body.includes(main)) && toRelay.length >= 3 && toRelay.some((r) => r.url.includes("ticket/return")), "there is something to search in");
@@ -185,7 +192,7 @@ await setToken({ ...before, ca: "" });
 await p.reload();
 await see("Balance");
 await p.waitForTimeout(3000);
-assert.ok(!TOKEN.test(await p.locator(".home").innerText()), "CA removed: beta again");
+assert.ok(!TOKEN.test(await p.locator("#left").innerText()), "CA removed: beta again");
 const real = problems.filter((x) => !/favicon/.test(x));
 assert.deepEqual(real, []);
 say("CA removed, the site is in beta again. Clean console");

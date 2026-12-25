@@ -1,0 +1,38 @@
+// Takes the place of src/client.ts in the "states" build: every screen without a network. Never gets into the app.
+import type { Problem, View } from "../../src/protocol.ts";
+import { MAIN, S, states, type State } from "./states.ts";
+
+export class AppError extends Error {
+  readonly problem: Problem;
+  constructor(p: Problem) {
+    super(p);
+    this.problem = p;
+  }
+}
+const s: State = (states[location.hash.slice(1)] ?? states.home!)(), never = new Promise<never>(() => {}), listeners = new Set<() => void>();
+let view: View | null = null;
+const FEE: Record<number, bigint> = { 1: 1_000_000n, 2: 40_000n };
+const impl: Record<string, (...a: any[]) => unknown> = {
+  boot: () => (s.boot === "never" ? never : s.boot === "fail" ? Promise.reject(new Error("storage")) : ((view = s.view), listeners.forEach((f) => f()), { hasKey: !!s.view })),
+  max: (id: number) => { const m = view!.balance[id]!.available - FEE[id]!; return m > 0n ? m : 0n; },
+  quote: (n: bigint) => (n * 26n * 99n) / 100n,
+  mainBalance: () => ({ 1: S("14.2"), 2: 210_000_000n }),
+  inspect: (i: number) => { const w = view!.wallets.find((x) => x.index === i)!; return { sol: w.balance ?? w.issued, extra: 0n, tokens: i === 2 ? [{ mint: "x", amount: 1n }] : [] }; },
+  trace: () => ({ transactions: 1, addresses: 12, fromPool: true, mains: [MAIN], found: !!s.found }),
+  sign: () => never,
+  issue: () => { throw new AppError("no-ticket"); },
+  confirmBackup: () => { throw new AppError("wrong-key"); },
+  restore: () => { throw new AppError("password-needed"); },
+  keyFile: () => URL.createObjectURL(new Blob(["{}"])),
+  walletSecret: () => "test-key-not-real-test-key-not-real-test-key",
+  buyQuote: (n: bigint) => ({ out: String(((n * 140n) / 42n) * 10n ** 1n), minOut: String((((n * 140n) / 42n) * 99n) / 10n), impactPct: 0 }),
+};
+export const client: any = new Proxy({}, { get: (_, k: string) => async (...a: unknown[]) => impl[k]?.(...a) });
+export const sendNow = async () => {};
+export const finishNow = () => {};
+export const forgetNow = () => {};
+export const setSigner = () => {};
+export const getView = () => view;
+export const subscribe = (f: () => void) => (listeners.add(f), () => void listeners.delete(f));
+/** For the driver: main wallet and the place in the app. */
+Object.assign(globalThis, { __state: s });

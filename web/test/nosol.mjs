@@ -20,7 +20,7 @@ const [f] = await Promise.all([p.waitForEvent("download"), tap("save-key")]);
 await f.saveAs(join(dir, "key.json"));
 await p.locator('[data-test="key-input"]').setInputFiles(join(dir, "key.json"));
 await tap("ready-next");
-await p.getByRole("button", { name: "ZEC", exact: true }).click();
+await tap("coin");
 await p.locator("#amount").fill("0.01");
 await p.getByText("Your wallet needs a little SOL for the network fee.").waitFor({ timeout: 20_000 });
 assert.ok(await p.locator('[data-test="deposit"]').isDisabled());

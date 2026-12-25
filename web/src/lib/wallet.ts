@@ -9,6 +9,7 @@ import { setSigner } from "../client.ts";
 export interface MainWallet {
   name: string;
   address: string;
+  icon: string;
   sign(tx: Uint8Array): Promise<Uint8Array>;
   signMessage(m: Uint8Array): Promise<Uint8Array>;
   disconnect(): void;
@@ -43,6 +44,7 @@ function use(w: Usable, account: WalletAccount) {
   setCurrent({
     name: w.name,
     address: account.address,
+    icon: config.wallets.find((k) => k.standard && w.name.startsWith(k.standard))?.icon ?? w.icon,
     sign: async (transaction) => (await w.features["solana:signTransaction"].signTransaction({ account, transaction, chain }))[0]!.signedTransaction,
     signMessage: async (message) => (await w.features["solana:signMessage"]!.signMessage({ account, message }))[0]!.signature,
     disconnect() {

@@ -22,6 +22,7 @@ function Bridge({ open, onClosed }: { open: boolean; onClosed(): void }) {
     setCurrent({
       name: w.standardWallet.name,
       address: w.address,
+      icon: w.standardWallet.icon,
       sign: async (transaction) => (await w.signTransaction({ transaction, chain })).signedTransaction,
       signMessage: async (message) => (await w.signMessage({ message })).signature,
       disconnect: () => void logout(),

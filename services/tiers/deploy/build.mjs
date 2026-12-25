@@ -14,4 +14,4 @@ await build({
   absWorkingDir: root, entryPoints: [page + "admin.ts"], outfile: out + "/page/admin.js", bundle: true, minify: true, platform: "browser", format: "iife", target: "es2022", legalComments: "none", nodePaths: [root + "node_modules"],
   define: { global: "globalThis" }, inject: [root + "tiers/deploy/buffer.mjs"],
 });
-for (const f of ["index.html", "admin.css", "inter.woff2", "icon.svg"]) copyFileSync(page + f, out + "/page/" + f);
+for (const f of ["index.html", "admin.css", "inter.woff2", "figtree.woff2", "icon.svg"]) copyFileSync(page + f, out + "/page/" + f);
