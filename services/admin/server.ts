@@ -155,7 +155,7 @@ export function adminServer(o: AdminOptions) {
         if (s === "failed") throw new HttpError(400, "Transaction failed");
         if (s === "ok") {
           // Nodes lag behind each other: we answer once the new state is visible.
-          const look = (h: PoolHealth) => [h.feeBps, h.paused, h.feeSigner, ...h.assets.flatMap((a) => [a.cap, a.minDeposit, a.fees])].join();
+          const look = (h: PoolHealth) => [h.feeBps, h.paused, h.feeSigner, h.bags.open, h.bags.orders, h.bags.fee, ...h.assets.flatMap((a) => [a.cap, a.minDeposit, a.fees])].join();
           for (let n = 0; n < 8; n++) {
             o.health.forget?.();
             if (look(await o.health()) !== look(before)) break;

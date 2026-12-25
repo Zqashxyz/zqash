@@ -44,7 +44,8 @@ export function numbers(events: SeenEvent[], background: Ours, team: Ours): { us
     const n = { deposits: 0, returns: 0, exits: 0, swaps: 0, internal: 0 }, add = (m: Record<number, bigint>, k: number, v: bigint) => void (m[k] = (m[k] ?? 0n) + v);
     for (const { event: e, signature } of list) {
       if (e.type === "deposit") {
-        add(sums.fees, e.asset, e.fee);
+        // The fee for a coin is in SOL.
+        add(sums.fees, e.asset < 256 ? e.asset : 1, e.fee);
         if (returned.has(signature)) n.returns++;
         else {
           n.deposits++;

@@ -178,7 +178,9 @@ const admin = async (body: object) => { const r = await fetch(SITE + "/admin/api
 const state = async () => ((await (await fetch(SITE + "/admin/api/state", { headers: { cookie } })).json()) as any).drops.state;
 const until = async (what: string, f: () => Promise<unknown>, seconds = 900) => { for (const end = Date.now() + seconds * 1000; !(await f().catch(() => false)); await sleep(1000)) if (Date.now() > end) throw new Error(what + ": too long. " + JSON.stringify(await state()).slice(0, 600)); };
 say(`WAITING for the browser holder ${holders[0]!.publicKey.toBase58()}, key in ${join(keys, "holder-0.json")}`);
-await until("browser holder", async () => (await state()).connected === HOLDERS - 1, 1800);
+// ZQASH_DRY_ONLY=1: stop at the dry run, for screenshots of the panel. No browser holder is needed then.
+const dryOnly = process.env.ZQASH_DRY_ONLY === "1";
+if (!dryOnly) await until("browser holder", async () => (await state()).connected === HOLDERS - 1, 1800);
 // ZEC alone first: without SOL for the network fees nothing starts, and the admin panel says what to send.
 await giveZec(ZEC_FIRST);
 await until("an alarm about SOL", async () => /Not enough SOL for network fees/.test((await state()).alert));
@@ -193,6 +195,8 @@ assert.equal(s0.alert, "");
 assert.equal(BigInt(p.lamports), FIRST);
 assert.ok(!JSON.stringify(s0).includes("zqd1") && !p.lines.some((l: any) => l.wallet === holders.at(-1)!.publicKey.toBase58()));
 say(`DRY RUN ${p.id}: ${sol(p.lamports)} into about ${zec(p.expected)}, at least ${zec(p.min)}, and ${zec(p.zec)} as it is; holders ${p.lines.length}, pays now ${p.payouts} (${zec(p.paysOut)}), saved up ${p.lines.length - p.payouts}; gas ${sol(p.gas)}, pool fee ${zec(p.poolFee)}`);
+
+if (dryOnly) (say("DRY RUN IS WAITING"), await new Promise(() => {}));
 
 // 6. The first drop, with power cuts in the real process at every dangerous point and the stop button in the middle.
 const dead = () => engine.exitCode !== null || engine.signalCode !== null;

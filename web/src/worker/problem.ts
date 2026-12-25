@@ -2,12 +2,14 @@ import type { Problem } from "../protocol.ts";
 
 const known = new Set<string>([
   "backup-first", "insufficient", "too-small", "not-cancellable", "no-wallet", "wrong-key", "nothing-to-return", "busy", "bad-address",
-  "not-a-key", "damaged", "newer-version", "password-needed", "wrong-password", "declined", "has-account", "retrying", "wallet-limit", "no-ticket", "tickets-elsewhere", "drops-holding", "drops-excluded",
+  "not-a-key", "damaged", "newer-version", "password-needed", "wrong-password", "declined", "has-account", "retrying", "wallet-limit", "no-ticket", "tickets-elsewhere", "drops-holding", "drops-excluded", ...(__BAGS__ ? ["no-gas", "coin", "coins-off"] : []), ...(__ORDERS__ ? ["orders-off", "order-terms"] : []),
 ]);
 /** The internal error text into a reason the user understands. */
 export function problemOf(text: string): Problem {
   const t = text.replace(/^key file: /, "");
   if (known.has(t)) return t as Problem;
+  if (__ORDERS__ && t === "orders are off") return "orders-off";
+  if (__ORDERS__ && t === "orders are full") return "orders-full";
   if (t === "price moved") return "price-moved";
   if (t === "not enough SOL") return "low-sol";
   if (/lower than your tier|discount/.test(t)) return "terms-changed";

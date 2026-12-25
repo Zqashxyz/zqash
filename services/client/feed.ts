@@ -13,6 +13,8 @@ export interface FeedIndex {
   size: number;
   rootSeq: string;
   root: string;
+  /** coins added to the pool, from number 256: mint, decimals, 1 for Token-2022. Absent while there are none. */
+  coins?: [string, number, 0 | 1][];
 }
 export const chunkName = (n: number) => `${String(n).padStart(6, "0")}.json`;
 export const encodeChunk = (e: SeenEvent[]) => encode(e);
@@ -30,6 +32,8 @@ export class HttpFeed implements Feed {
     this.#base = base.replace(/\/$/, "");
   }
   index = async () => JSON.parse(new TextDecoder().decode(await get(`${this.#base}/index.json`, "no-store"))) as FeedIndex;
+  /** Another file next to the pool data, also the same for everyone. */
+  file = async (name: string) => JSON.parse(new TextDecoder().decode(await get(`${this.#base}/${name}.json`, "no-store")));
   async events(from: number): Promise<SeenEvent[]> {
     const { count, size } = await this.index(), out: SeenEvent[] = [];
     for (let n = Math.floor(from / size); n * size < count; n++) {

@@ -50,4 +50,13 @@ td input { min-width: 84px; }
 #toast.bad { background: var(--bad); color: #fff; }
 .login { max-width: 360px; margin: 16vh auto 0; padding: 0 16px; }
 .login form { display: grid; gap: 14px; }
-@media (max-width: 600px) { main { padding: 14px; } header { padding: 12px 16px; } nav { padding: 8px 12px; } .card { padding: 16px; } }
+@media (max-width: 600px) { main { padding: 14px; } header { padding: 12px 16px; } nav { padding: 8px 12px; } .card { padding: 16px; }
+  /* A table with whole addresses: a row becomes a block, the address on top, everything else under it with its name. */
+  .scroll:has(.whole) thead { display: none; }
+  .scroll:has(.whole) tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .scroll:has(.whole) tr:last-child { border-bottom: 0; }
+  .scroll:has(.whole) td { padding: 0; border: 0; text-align: left; }
+  .scroll:has(.whole) td:first-child { grid-column: 1 / -1; }
+  .scroll:has(.whole) td:not(:first-child):not([title=""])::before { content: attr(title); display: block; color: var(--muted); font-size: 12px; line-height: 16px; }
+  .whole { white-space: normal; overflow-wrap: anywhere; }
+}

@@ -67,7 +67,10 @@ fn parse(b: &[u8]) -> Option<Request> {
     let seed = r.take(32).try_into().unwrap();
     let params = r.u32();
     let publics: [u32; NUM_PUBLIC] = core::array::from_fn(|_| r.u32());
-    let asset = u8::try_from(r.u32()).ok()?;
+    let asset = r.u32();
+    if asset as u64 >= zqash_core::field::P {
+        return None;
+    }
     let mut input = || {
         let (sk, rho, amount, index) = (r.digest()?, r.digest()?, r.u64(), r.u32());
         r.u32();
@@ -171,7 +174,7 @@ pub extern "C" fn sample(set: u32) {
     let mut o = vec![];
     o.extend_from_slice(&set.to_le_bytes());
     p.iter().for_each(|x| o.extend_from_slice(&x.to_le_bytes()));
-    o.extend_from_slice(&(w.asset as u32).to_le_bytes());
+    o.extend_from_slice(&w.asset.to_le_bytes());
     for i in &w.inputs {
         o.extend_from_slice(&to_bytes(&i.sk));
         o.extend_from_slice(&to_bytes(&i.rho));

@@ -36,6 +36,7 @@ services:
       - "${ZQASH_ROOT:-/opt/zqash}/keys/relayer:/keys"
       - "${ZQASH_ROOT:-/opt/zqash}/keys/tickets:/tickets:ro"
       - "${ZQASH_ROOT:-/opt/zqash}/data/settings:/settings:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/orders:/orders"
       - "${ZQASH_ROOT:-/opt/zqash}/data/status:/status"
   filler:
     <<: *service
@@ -45,6 +46,7 @@ services:
       - "${ZQASH_ROOT:-/opt/zqash}/etc/pool.json:/etc/zqash/pool.json:ro"
       - "${ZQASH_ROOT:-/opt/zqash}/data/feed:/data/feed"
       - "${ZQASH_ROOT:-/opt/zqash}/keys/filler:/keys"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/orders:/orders"
       - "${ZQASH_ROOT:-/opt/zqash}/data/status:/status"
   background:
     <<: *service

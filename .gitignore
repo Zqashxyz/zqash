@@ -1,4 +1,6 @@
 target/
+.run/
+.run-tests/
 node_modules/
 dist/
 *-keypair.json

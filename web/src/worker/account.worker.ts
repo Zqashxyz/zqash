@@ -2,11 +2,15 @@
 import "./buffer.ts";
 import { AccountLayout, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PublicKey, Transaction } from "@solana/web3.js";
-import { Account, AccountKey, SOL, ZEC, decode, encode, exportKeyFile, exportWalletBase58, importKeyFile, isFinal, planSweep, vaultAddress, type MainWallet, type Op } from "../../../packages/account/src/index.ts";
+import { Account, AccountKey, SOL, ZEC, coins, decode, encode, exportKeyFile, exportWalletBase58, importKeyFile, isFinal, limits, planSweep, vaultAddress, type MainWallet, type Op } from "../../../packages/account/src/index.ts";
 import { DeviceVault, IdbStore, openDb, tabLock } from "../../../packages/account/src/browser.ts";
 import { HttpFeed, HttpQuotes, HttpRelay, Rpc, RpcChain, poolConfig, wasmProver } from "../../../services/client/index.ts";
 import wasmUrl from "../../../crates/wasm/js/zqash_prover.wasm?url";
 import { config } from "../config.ts";
+import { BagsDesk } from "../bags/worker.ts";
+import { OrdersDesk } from "../orders/worker.ts";
+import type { OrdersCommands } from "../orders/types.ts";
+import type { BagsCommands } from "../bags/types.ts";
 import { DropsDesk } from "../drops/worker.ts";
 import { Terms } from "../token/worker.ts";
 import type { Commands, FromWorker, HistoryView, OpView, Step, ToWorker, View, WalletView } from "../protocol.ts";
@@ -38,6 +42,7 @@ const prover = wasmProver({ prove: prove as unknown as (a: object) => Uint8Array
 // Account
 let vault: DeviceVault, store: IdbStore;
 let key: AccountKey | null = null, account: Account | null = null;
+let takeFee: bigint | undefined, orderInfo: { fee: bigint; min: bigint } | undefined;
 let seen = new Set<string>(), relayFee: Record<number, bigint> = {}, online = true, synced = false, visible = true;
 const balances = new Map<string, bigint>();
 
@@ -68,6 +73,8 @@ async function askPage(m: (n: number) => FromWorker): Promise<Uint8Array> {
 const askTx = (from: string, tx: Uint8Array) => askPage((sign) => ({ sign, tx, from }));
 const terms = new Terms({ chain, relay: config.relay, signTx: askTx, signMessage: (from, message) => askPage((signMessage) => ({ signMessage, message, from })) });
 const drops = __DROPS__ ? new DropsDesk((from, message) => askPage((signMessage) => ({ signMessage, message, from }))) : null;
+const bags = __BAGS__ ? new BagsDesk({ chain, feed: new HttpFeed(feed), pool }) : null;
+const orders = __ORDERS__ ? new OrdersDesk({ chain, pool }) : null;
 const mainWallet = (address: string): MainWallet => ({
   address,
   async sign(tx) {
@@ -87,7 +94,7 @@ function opView(o: Op): OpView {
   if (o.kind === "return" && !isFinal(o)) step = "adding";
   // "asking": the relayer has not confirmed the request or the Now choice yet, closing the tab still matters.
   if (o.state === "sent") step = account?.hurrying(o.id) ? "asking" : o.notBefore > now() ? "scheduled" : "sending";
-  return {
+  const v: OpView = {
     id: o.id, kind: o.kind, step, asset: o.asset, amount: (d ? (d.amount ?? d.want) : o.amount) ?? 0n,
     ...(s?.amountOut !== undefined && { amountOut: s.amountOut }), ...(s?.to && { to: s.to }), ...(d && { from: d.from }),
     ...(o.walletIndex !== undefined && { walletIndex: o.walletIndex }), notBefore: s?.notBefore ?? 0,
@@ -96,6 +103,7 @@ function opView(o: Op): OpView {
     canCancel: s ? !isFinal(o) && (!s.submitted || o.state === "waiting") : o.state === "planned",
     createdAt: o.createdAt, ...(o.signature && { signature: o.signature }), seen: seen.has(o.id),
   };
+  return bags ? bags.join(account!, o, v, opView) : v;
 }
 function view(a: Account): View {
   const h = a.history, history: HistoryView[] = [];
@@ -103,22 +111,28 @@ function view(a: Account): View {
     if (x.type === "internal") continue;
     history.push({
       type: x.order?.status === "refunded" ? "refund" : x.type, asset: x.asset, amount: x.amount, signature: x.signature, time: x.time,
-      ...(x.order?.amountOut !== undefined && { amountOut: x.order.amountOut }), ...(x.address && { address: x.address }), ...(x.walletIndex !== undefined && { walletIndex: x.walletIndex }),
+      ...(x.order?.amountOut !== undefined && { amountOut: x.order.amountOut }), ...(orders && x.got !== undefined && { got: x.got }), ...(x.address && { address: x.address }), ...(x.walletIndex !== undefined && { walletIndex: x.walletIndex }),
     });
   }
   const wallets = a.wallets.flatMap((w): WalletView[] => {
     const mine = h.filter((x) => x.walletIndex === w.index), issue = mine.find((x) => x.type === "issue"), balance = balances.get(w.address);
     if (issue?.order?.status === "refunded") return [];
-    const back = mine[0]?.type === "return" && (balance ?? 0n) < 1_000_000n;
+    const back = (mine[0]?.type === "return" || (bags && mine[0]?.type === "hide")) && (balance ?? 0n) < 1_000_000n;
     return [{ index: w.index, address: w.address, state: back ? "returned" : w.funded ? "active" : "coming", ...(balance !== undefined && { balance }), issued: issue?.order?.amountOut ?? (issue?.order ? 0n : (issue?.amount ?? 0n)), time: issue?.time ?? 0 }];
   });
   const t = terms.view;
   return {
     ...(t && { terms: t }), backedUp: a.backedUp, synced, online, relayFee, history, wallets: wallets.reverse(),
     balance: { [SOL]: a.balance(SOL), [ZEC]: a.balance(ZEC) },
-    ops: a.operations.filter((o) => !isFinal(o) || o.createdAt > now() - 86_400).map(opView).reverse(),
+    ops: a.operations.filter((o) => !bags?.hidden(o)).filter((o) => !isFinal(o) || (bags && "outs" in o && o.pays && a.operations.some((x) => x.id === o.pays && !isFinal(x))) || o.createdAt > now() - 86_400).map(opView).reverse(),
+    ...(bags && { bags: bags.bags(a), labels: bags.labels(a), ...(takeFee !== undefined && { takeFee }) }),
+    ...(orders && bags && orderView(a)),
   };
 }
+const orderView = (a: Account): Partial<View> => {
+  const list = orders!.list(a), sol = bags!.usd(SOL), prices = Object.fromEntries(list.flatMap((o) => { const p = bags!.usd(o.asset); return p === undefined ? [] : [[o.asset, p]]; }));
+  return { orders: list, prices, ...(orders!.market && { market: orders!.market }), ...(sol !== undefined && { solUsd: sol }), ...(orderInfo && { orderFee: orderInfo.fee, orderMin: orderInfo.min }) };
+};
 let last = "";
 function push() {
   const v = account && view(account), s = v ? new TextDecoder().decode(encode(v)) : "null";
@@ -151,8 +165,10 @@ async function loop() {
   looping = true;
   for (let n = 0; account; n++) {
     const more = await tick();
-    if (!relayFee[SOL]) relayFee = await relay.info().then((x) => x.fee, () => ({}));
+    if (!relayFee[SOL]) relayFee = await relay.info().then((x) => (__BAGS__ && (takeFee = x.take), __ORDERS__ && (orderInfo = x.order), x.fee), () => ({}));
     if (visible && n % 4 === 0) await refresh();
+    if (visible) await bags?.refresh(account);
+    if (visible && orders) await orders.refresh(coins.list(account).length > 0 || limits.list(account).some((o) => o.state === "open"));
     if (visible) await terms.refresh().then(() => terms.sync(balances)).catch(() => {});
     push();
     await Promise.race([sleep(!visible ? 20_000 : more ? 2500 : 8000), new Promise<void>((r) => (wake = r))]);
@@ -231,6 +247,15 @@ const commands: Impl = {
   drops: async (wallet) => drops!.view(wallet),
   dropsJoin: async (wallet) => drops!.join(wallet),
   dropsLeave: async (wallet) => drops!.leave(wallet),
+  ...((__BAGS__ ? {
+    coinsOn: async (index) => bags!.on(need().a, index),
+    hideAndReturn: async (index, mints) => go(await need().a.sendBack(index, [], mints)),
+    takeOut: async (asset, amount, delay) => go(await coins.takeOut(need().a, asset, amount, delay, await terms.ticket())),
+  } satisfies Pick<Impl, keyof BagsCommands> : {}) as Pick<Impl, keyof BagsCommands>),
+  ...((__ORDERS__ ? {
+    placeOrder: async (asset, parts, life, worth) => go(await limits.place(need().a, asset, parts, life, worth)),
+    cancelOrder: async (id) => go(await limits.cancel(need().a, id)),
+  } satisfies Pick<Impl, keyof OrdersCommands> : {}) as Pick<Impl, keyof OrdersCommands>),
   buyQuote: (lamports) => terms.tiers.quote(lamports),
   async buy(lamports, minOut, wallet) {
     const signature = await terms.buy(lamports, minOut, wallet);

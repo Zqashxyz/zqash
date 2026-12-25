@@ -1,6 +1,8 @@
 // Forms of the right column: deposit, issue a wallet, withdraw, send a wallet back.
 import { useEffect, useMemo, useState } from "react";
 import { AppError, client } from "../client.ts";
+import { bagsOn } from "../bags/types.ts";
+import { CoinChoice, useCoins } from "../bags/ui.tsx";
 import { config } from "../config.ts";
 import { asset, format, money, parse, randomDelay, short, suggest } from "../lib/money.ts";
 import type { Go } from "../lib/nav.ts";
@@ -129,7 +131,7 @@ export const PickBack = ({ v, back, go }: { v: View; back: Back; go: Go }) => (
   </Panel>
 );
 
-export function SendBack({ w, paused, back, onStart }: { w: WalletView; paused: boolean; back: Back; onStart(id: string): void }) {
+export function SendBack({ v, w, paused, back, onStart }: { v: View; w: WalletView; paused: boolean; back: Back; onStart(id: string): void }) {
   const [x, setX] = useState<Inspect>();
   useEffect(() => {
     let on = true, again: ReturnType<typeof setTimeout>;
@@ -137,14 +139,17 @@ export function SendBack({ w, paused, back, onStart }: { w: WalletView; paused: 
     ask();
     return () => ((on = false), clearTimeout(again));
   }, [w.index]);
-  const all = x && x.sol + x.extra, few = all !== undefined && all < 1_100_000n, t = x?.tokens.length ?? 0;
+  // Known at build time: without the update neither the hook nor its code is there.
+  const on = bagsOn(v), coins = __BAGS__ ? useCoins(w.index, on) : null, hide = coins?.hide ?? [];
+  const all = x && x.sol + x.extra, few = all !== undefined && all < 1_100_000n && !hide.length, t = on ? 0 : (x?.tokens.length ?? 0);
   return (
-    <Panel id={"confirm" + w.index} title="Send it back" back={back} size="md" foot={<Action kind="y" disabled={all === undefined || few || paused} run={async () => onStart(await client.sendBack(w.index))} data-test="send-back-confirm">Send it back</Action>}>
+    <Panel id={"confirm" + w.index} title="Send it back" back={back} size={__BAGS__ && coins?.list?.length ? "lg" : "md"} foot={<Action kind="y" disabled={all === undefined || few || paused || (on && !coins?.list)} run={async () => onStart(await (__BAGS__ && hide.length ? client.hideAndReturn(w.index, hide.map((c) => c.mint)) : client.sendBack(w.index)))} data-test="send-back-confirm">Send it back</Action>}>
       {paused && <p className="note" role="status">The pool isn't taking money in right now. It stays on this wallet, and only you have its key.</p>}
       <div className="stage"><div className="path"><span className="nd"><Icon n="wallet" /></span><span className="nd"><img src="/icon-yellow-rounded.svg" width="62" height="62" alt="" /></span></div></div>
       <p className="big"><V>{money(all ?? worth(w), 1)}</V></p>
-      <p className="txt">Everything on {short(w.address)} returns to your hidden balance.</p>
+      <p className="txt">{__BAGS__ && coins?.list && coins.list.length > hide.length ? "All SOL" : "Everything"} on {short(w.address)} returns to your hidden balance.</p>
       {few && <p className="error" role="alert">{problemText("nothing-to-return")}</p>}
+      {__BAGS__ && on && <CoinChoice coins={coins!} />}
       {t > 0 && <p className="note" role="status">{t === 1 ? "1 token is" : `${t} tokens are`} still on this wallet. Sell {t === 1 ? "it" : "them"} before you send the SOL back, or it stays there.</p>}
     </Panel>
   );

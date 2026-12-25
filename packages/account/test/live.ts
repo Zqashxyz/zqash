@@ -149,6 +149,11 @@ export class LiveWorld implements Ports {
     blockHeight: async () => this.height,
     balance: async (a: string) => this.sol(a),
     status: async (s: string) => this.txs.get(s) ?? ("unknown" as const),
+    accounts: async (keys: string[]) => keys.map((k) => {
+      const a = this.svm.getAccount(address(k));
+      return a.exists ? { owner: String(a.programAddress), lamports: BigInt(a.lamports), data: new Uint8Array(a.data) } : null;
+    }),
+    rent: async (n: number) => Number(this.svm.minimumBalanceForRentExemption(BigInt(n))),
     priority: async () => 1000,
     send: async (raw: Uint8Array) => {
       const sig = base58.encode(raw.subarray(1, 65));

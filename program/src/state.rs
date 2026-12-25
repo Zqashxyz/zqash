@@ -18,6 +18,10 @@ pub const POOL_SEED: &[u8] = b"pool";
 pub const VAULT_SEED: &[u8] = b"vault";
 pub const NF_SEED: &[u8] = b"nf";
 pub const SOL: u8 = 1;
+/// New coins and deposits of coins.
+pub const OPEN_BAGS: u8 = 1;
+/// New orders.
+pub const OPEN_ORDERS: u8 = 2;
 pub const MAX_ASSETS: usize = 8;
 pub const MAX_FEE_BPS: u16 = 100;
 /// No deposits are accepted beyond this leaf: the space is left for spends and refunds.
@@ -56,7 +60,13 @@ pub struct Pool {
     pub paused: u8,
     pub assets: u8,
     _pad: u8,
-    _reserved: [u8; 16],
+    /// How many coins were added (bags.rs).
+    pub bags: u32,
+    /// Flat fee for hiding a coin, lamports.
+    pub bag_fee: u32,
+    /// Bits OPEN_BAGS and OPEN_ORDERS. Without them nothing new starts, what was started always ends.
+    pub open: u8,
+    _reserved: [u8; 7],
     pub asset: [Asset; MAX_ASSETS],
 }
 const _: () = assert!(size_of::<Pool>() == 1024 && size_of::<Asset>() == 96);
@@ -98,8 +108,15 @@ impl Pool {
 }
 /// Vault address. The bump was found at creation, so a hash is enough.
 pub fn vault_address(id: &Address, pool: &Address, asset: u8, bump: u8) -> [u8; 32] {
+    derived(&[VAULT_SEED, pool.as_ref(), &[asset], &[bump], id.as_ref()])
+}
+/// The address of seeds, a known bump and a program.
+#[inline(always)]
+pub fn derived<const N: usize>(parts: &[&[u8]; N]) -> [u8; 32] {
+    let mut all = [&b"ProgramDerivedAddress"[..]; 6];
+    all[..N].copy_from_slice(parts);
     let mut out = [0; 32];
-    Sbf::sha256(&[VAULT_SEED, pool.as_ref(), &[asset], &[bump], id.as_ref(), b"ProgramDerivedAddress"], &mut out);
+    Sbf::sha256(&all[..N + 1], &mut out);
     out
 }
 pub fn find_pda(seeds: &[&[u8]], id: &Address) -> Result<([u8; 32], u8), ProgramError> {
@@ -176,6 +193,7 @@ impl TreeRef<'_> {
         ensure(seq <= self.head.seq && self.head.seq - seq < cap, E_ROOT)?;
         Ok(self.roots[(seq % cap) as usize])
     }
+    #[inline(never)]
     pub fn insert(&mut self, a: &Digest, b: &Digest) -> Result<Placed, ProgramError> {
         let index = self.head.next;
         ensure(index + 2 <= 1 << DEPTH, E_FULL)?;
@@ -198,6 +216,7 @@ impl TreeRef<'_> {
 }
 
 /// A PDA may have been funded beforehand to break CreateAccount: then we allocate the space ourselves.
+#[inline(never)]
 pub fn create_pda(payer: &AccountView, acc: &mut AccountView, space: usize, owner: &Address, signer: &[Signer]) -> ProgramResult {
     let need = Rent::get()?.try_minimum_balance(space)?;
     let have = acc.lamports();

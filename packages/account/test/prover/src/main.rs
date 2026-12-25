@@ -16,7 +16,7 @@ fn main() {
     let mut r = R(b.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect(), 0);
     let mut seed = [0u8; 32];
     for c in seed.chunks_mut(4) { c.copy_from_slice(&r.w().to_le_bytes()); }
-    let asset = r.w() as u8;
+    let asset = r.w();
     let total = r.u64();
     let publics: [u32; NUM_PUBLIC] = core::array::from_fn(|_| r.w());
     let inputs = core::array::from_fn(|_| Input { sk: r.d(), rho: r.d(), amount: r.u64(), index: r.w(), path: core::array::from_fn::<_, DEPTH, _>(|_| r.d()) });

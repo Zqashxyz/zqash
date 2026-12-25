@@ -4,8 +4,10 @@
 //! The admin can stop deposits and collect accumulated fees, nothing else.
 #![allow(unexpected_cfgs)]
 mod admin;
+mod bags;
 mod host;
 mod money;
+mod orders;
 mod state;
 mod transact;
 
@@ -59,6 +61,9 @@ impl<'a> Data<'a> {
         let b = self.take(2)?;
         Ok(u16::from_le_bytes([b[0], b[1]]))
     }
+    pub fn u32(&mut self) -> Result<u32, ProgramError> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+    }
     pub fn u64(&mut self) -> Result<u64, ProgramError> {
         Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
     }
@@ -109,6 +114,14 @@ pub fn process(id: &Address, acc: &mut [AccountView], data: &[u8]) -> ProgramRes
         12 => money::settle_order(id, acc, d),
         13 => money::refund_order(id, acc, d),
         14 => transact::transact(id, acc, d),
+        15 => bags::configure(id, acc, d),
+        16 => bags::add(id, acc, d),
+        17 => bags::deposit(id, acc, d),
+        18 => bags::transact(id, acc, d),
+        19 => orders::open(id, acc, d),
+        20 => orders::take(id, acc, d),
+        orders::SETTLE_TAG => orders::settle(id, acc, d),
+        22 => orders::close_order(id, acc, d),
         #[cfg(feature = "bench")]
         200 => transact::verify_only(acc, d),
         _ => Err(ProgramError::InvalidInstructionData),

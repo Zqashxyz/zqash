@@ -43,6 +43,9 @@ impl Event {
     pub fn u8(self, v: u8) -> Self {
         self.bytes(&[v])
     }
+    pub fn u32(self, v: u32) -> Self {
+        self.bytes(&v.to_le_bytes())
+    }
     pub fn u64(self, v: u64) -> Self {
         self.bytes(&v.to_le_bytes())
     }

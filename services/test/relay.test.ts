@@ -57,7 +57,7 @@ const account = await Account.open({
   ports: {
     feed: { events: async (n) => log.slice(n) }, prover: wasmProver(wasm, 2), quotes: { minOut: async () => 1n },
     relay: { info: async () => ({ relayer: relayer.address, fee: { 1: FEE } }), submit: async (j) => void jobs.push(j), status: async () => ({ state: "queued" }), hurry: async () => ({ state: "unknown" }), refund: async () => {} },
-    chain: { blockhash: async () => ({ blockhash: base58.encode(new Uint8Array(32).fill(9)), lastValidBlockHeight: 100 }), blockHeight: async () => 1, balance: async () => 0n, tokenAccounts: async () => [], status: async () => "unknown", priority: async () => 0, send: async (b) => void (raw = b) },
+    chain: { blockhash: async () => ({ blockhash: base58.encode(new Uint8Array(32).fill(9)), lastValidBlockHeight: 100 }), blockHeight: async () => 1, balance: async () => 0n, tokenAccounts: async () => [], status: async () => "unknown", priority: async () => 0, accounts: async () => [], rent: async () => 0, send: async (b) => void (raw = b) },
   },
 }, true);
 await account.deposit(SOL, 900_000_000n, depositor.publicKey.toBase58());

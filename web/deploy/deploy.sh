@@ -17,7 +17,7 @@ export VITE_LOGIN=${VITE_LOGIN:-privy}
 export VITE_PRIVY_APP_ID=${VITE_PRIVY_APP_ID:-${ZQASH_PRIVY_APP_ID:-}}
 if [ "$VITE_LOGIN" = privy ] && [ -z "$VITE_PRIVY_APP_ID" ]; then echo "VITE_PRIVY_APP_ID is not set" >&2; exit 1; fi
 # The Drops page is a part of the app, the admin panel decides whether it is shown.
-export VITE_DROPS=${VITE_DROPS:-1}
+export VITE_DROPS=${VITE_DROPS:-1} VITE_BAGS=${VITE_BAGS:-1} VITE_ORDERS=${VITE_ORDERS:-1}
 npm test
 npm run build
 rel=$(date -u +%Y%m%dT%H%M%SZ)

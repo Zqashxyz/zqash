@@ -55,7 +55,7 @@ pub fn junk(seed: u32) -> Digest {
     compress(&[seed, 1, 2, 3, 4, 5, 6, 7], &[9; 8])
 }
 
-pub fn statement(w: &Witness, root: &Digest, public_asset: u8, total: u64, context: &[u8; 32]) -> [u32; NUM_PUBLIC] {
+pub fn statement(w: &Witness, root: &Digest, public_asset: u32, total: u64, context: &[u8; 32]) -> [u32; NUM_PUBLIC] {
     let nf = [w.inputs[0].nullifier(), w.inputs[1].nullifier()];
     let cm = [0, 1].map(|k| note::commitment(&w.outputs[k].partial, w.asset, w.outputs[k].amount));
     note::publics([&nf[0], &nf[1]], root, [&cm[0], &cm[1]], public_asset, total, context)
@@ -67,7 +67,7 @@ pub fn sample_witness(seed: u32) -> (Witness, Digest, u64) {
     for i in 0..5 {
         t.push(junk(seed * 1000 + i), junk(seed * 1000 + 100 + i));
     }
-    let (asset, a, b, total) = (2u8, 0x0005_1234_5678_9abcu64, 0x0003_0001_ffff_0001u64, 0x0002_ffff_0000_ff07u64);
+    let (asset, a, b, total) = (2u32, 0x0005_1234_5678_9abcu64, 0x0003_0001_ffff_0001u64, 0x0002_ffff_0000_ff07u64);
     let secret = |k: u32| (junk(seed * 1000 + 200 + k), junk(seed * 1000 + 300 + k));
     let cm = |k: u32, x: u64| note::commitment(&note::partial(&note::owner(&secret(k).0), &secret(k).1), asset, x);
     let i = t.push(cm(0, a), junk(5));

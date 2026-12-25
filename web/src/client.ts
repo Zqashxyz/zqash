@@ -1,4 +1,5 @@
 // The page sees the account only through this file.
+import { learn } from "./lib/money.ts";
 import { pendingNow } from "./lib/pending.ts";
 import type { Command, Commands, FromWorker, Problem, View } from "./protocol.ts";
 
@@ -22,6 +23,7 @@ worker.onmessage = async (e: MessageEvent<FromWorker>) => {
   const m = e.data;
   if ("view" in m) {
     view = m.view;
+    if (__BAGS__ && view?.labels) learn(view.labels);
     listeners.forEach((f) => f());
   } else if ("sign" in m) {
     try {

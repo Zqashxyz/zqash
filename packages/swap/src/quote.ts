@@ -1,3 +1,4 @@
+import type { PublicKey } from "@solana/web3.js";
 import { SOL_MINT, ZEC_MINT } from "./terms.ts";
 
 /** Rate for a set of standard amounts. The browser always asks for the same set, so
@@ -24,6 +25,8 @@ export class SwapError extends Error {
 export interface JupiterOptions {
   dexes?: string;
   maxAccounts?: number;
+  /** what is sold, ZEC by default */
+  mint?: PublicKey;
   base?: string;
   /** Server only. */
   key?: string;
@@ -55,7 +58,7 @@ export interface JupiterQuote {
   slippageBps: number;
 }
 export async function jupiterQuote(amountIn: bigint, o: { slippageBps: number } & JupiterOptions) {
-  const q = new URLSearchParams({ inputMint: ZEC_MINT.toBase58(), outputMint: SOL_MINT.toBase58(), amount: String(amountIn), slippageBps: String(o.slippageBps) });
+  const q = new URLSearchParams({ inputMint: (o.mint ?? ZEC_MINT).toBase58(), outputMint: SOL_MINT.toBase58(), amount: String(amountIn), slippageBps: String(o.slippageBps) });
   if (o.dexes) q.set("dexes", o.dexes);
   if (o.maxAccounts) q.set("maxAccounts", String(o.maxAccounts));
   const j = await jupiter<JupiterQuote>(`/quote?${q}`, o);

@@ -24,10 +24,10 @@ export interface State {
 export const S = (x: string) => parse(x, 1)!, Z = (x: string) => parse(x, 2)!;
 export const MAIN = "38xAPcdYa5WBw1Af1Sz83xpUzHcWaks11EehmNRqDPPb";
 const W = ["7UWAb7Gk69LGKQz5L2U8m2Mg9B4Y85eGxoxqDRmrttcZ", "GpBWzPGawYRFA8FJPxG86mwka4YLrn8REoNHmH8aEDTP", "uw5GhFaKbVpn4UPZaspYh3ctuEPDYNnF6REbSHaUDkQ", "5b3DDPzRdPbv6i28HDE4PsC5v3UhNKPTbLDYFXRLcj9w", "5ydAenYBZDRTNhg4a9qRgGNX3gM4CVgRVDQ9FQ4LAGqA", "BMyeJPTkFtyD4LFwWk7WsYAsjCntHbP4nt4m4hVugeos", "5G2T3hwLVyNh7me58Qofr9BanFYZACKBxFVHNtDyEzbu", "FkAkgq97Fm5u1mGUxkyjZPYRPweGV1iYi3kMpTzQMLrc", "E5Ywhx6aeWYJGgiyQrRc5pUwJrgotP9HCtBefJpWr4vp", "8EcYxY38TEUmYjYnp6doZG6c9wa3ydA2N7vbiCV3Uq9V", "Z6AHEA9cEKydQe9MnxgJExqQaxqpPqo2ER7DDigFbum"];
-const TX: Record<HistoryView["type"], string> = {
+const TX = {
   deposit: "Yq18CBB6zAr3QG4XmMzQqHcnK2ibXguTZ2eYB4MDznTRuJP8CaV8znckMP47oPuaS8Vcns4GJwKhiSm9sjfFsjm", issue: "5euVcaetQnrtCDVSFKoR1fpor9fwxhw2kvENg62XWQ2SBip7oW82nMXjsMnAWzKXNaQHvAdG4ad9H5v1Z47rMpb8", return: "2FuV3hnxYHDg8gTXhh7wLUbkmrC2mj343sZuaZLh69C9GaJgsXkMhqDFe8sBww9xWu3zgQL6319iVcoq4ntfXF2h",
   withdraw: "55532zp21K3LcUWVj5dba2Ft53QMvog4zewphSQu79aAq6neFJbBGvMrTUNjcVLvoShkCCSU7BJhNLi4csq2ASqo", convert: "2F1U5XX2aTAP3Bq4ishGDhGwXZoGxhvvvNgoQBnfCfmb4EaGGWuTz8ZidQ9m9uDf16bAKZGiktCkwapxMHHrtcvJ", refund: "3ikGSXFD8JSUmX69cUDshgLsfxMV4xGeLyFfrHyoKHC3otKhHH9GMfWDwRJbnUGrHySKhySz7bxvKhUZSM9av9zZ", drop: "2F1U5XX2aTAP3Bq4ishGDhGwXZoGxhvvvNgoQBnfCfmb4EaGGWuTz8ZidQ9m9uDf16bAKZGiktCkwapxMHHrtcvJ",
-};
+} as Record<HistoryView["type"], string>;
 const FEE: Record<number, bigint> = { 1: S("0.001"), 2: Z("0.0004") };
 const at = (day: number, h: number, m: number) => Date.UTC(2026, 11, day, h, m) / 1000, TODAY = at(24, 21, 0), now = () => Math.floor(Date.now() / 1000);
 type Line = [day: number, h: number, m: number, type: HistoryView["type"], asset: number, amount: string, wallet?: number, out?: string];
@@ -37,7 +37,7 @@ const LOG: Line[] = [
   [24, 9, 26, "return", 1, "1.599", 4], [24, 11, 52, "issue", 1, "1.5", 2], [24, 17, 32, "issue", 2, "0.5", 1, "1.3"],
 ];
 const LIVE: Record<number, string> = { 3: "2.37", 2: "1.5", 1: "0.94" };
-const op = (o: Partial<OpView> & Pick<OpView, "kind" | "step">, left = 0): OpView => ({ id: "x", asset: 1, amount: S("1"), notBefore: left ? now() + left : 0, createdAt: left ? now() + left - 600 : 0, canCancel: true, seen: false, signature: TX[o.kind === "merge" ? "issue" : o.kind], ...o });
+const op = (o: Partial<OpView> & Pick<OpView, "kind" | "step">, left = 0): OpView => ({ id: "x", asset: 1, amount: S("1"), notBefore: left ? now() + left : 0, createdAt: left ? now() + left - 600 : 0, canCancel: true, seen: false, signature: TX[o.kind === "merge" || o.kind === "limit" || o.kind === "fee" ? "issue" : o.kind], ...o });
 const terms = { active: 4, wallets: 5, feeBps: 20, poolFeeBps: 20, paused: false, flags: [] as string[] };
 
 function full(): View {

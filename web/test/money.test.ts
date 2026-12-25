@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { registerHooks } from "node:module";
 // Node requires with { type: "json" }, the bundler does not.
 registerHooks({ load: (url, c, next) => (url.endsWith(".json") ? next(url, { ...c, importAttributes: { type: "json" } }) : next(url, c)) });
+(globalThis as any).__BAGS__ = (globalThis as any).__ORDERS__ = true;
 const { format, parse, suggest, randomDelay } = await import("../src/lib/money.ts");
 const { problemOf } = await import("../src/worker/problem.ts");
 const S = (x: string) => parse(x, 1)!;
@@ -38,4 +39,7 @@ test("error reasons", () => {
   assert.equal(problemOf("relay: HTTP 503"), "network");
   for (const t of ["stale root", "order deadline"]) assert.equal(problemOf(t), "new-proof");
   assert.equal(problemOf("anything"), "retrying");
+});
+test("reasons of a refused order", () => {
+  assert.deepEqual(["orders are off", "orders are full", "order-terms", "orders-off"].map(problemOf), ["orders-off", "orders-full", "order-terms", "orders-off"]);
 });

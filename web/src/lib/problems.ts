@@ -1,8 +1,24 @@
 import type { Problem } from "../protocol.ts";
 import { AppError } from "../client.ts";
+import { BAGS } from "../bags/types.ts";
+import { ORDERS } from "../orders/types.ts";
 import { DROPS } from "../drops/types.ts";
 
+type OfCoins = "no-gas" | "coin" | "coins-off";
+type OfOrders = "orders-off" | "orders-full" | "order-terms";
+const OF_ORDERS = (ORDERS ? {
+  "orders-off": "New orders aren’t taken right now. The coin stays in your hidden balance.",
+  "orders-full": "There are too many open orders right now. Nothing was spent, try again later.",
+  "order-terms": "Check the targets and the time, something doesn’t add up.",
+} : {}) as Record<OfOrders, string>;
+const COINS = (BAGS ? {
+  "no-gas": "Your balance needs a little more SOL for this. The coin stays where it is. Add SOL and try again.",
+  coin: "This coin can’t be hidden: its maker can still freeze, print or tax it. Sell it instead.",
+  "coins-off": "Coins aren’t taken in right now. What you have hidden can still be taken out.",
+} : {}) as Record<OfCoins, string>;
 const TEXT: Record<Problem, string> = {
+  ...COINS,
+  ...OF_ORDERS,
   "backup-first": "Save your account key before you add funds.",
   insufficient: "Not enough in your account for this amount.",
   "too-small": "This amount is too small.",

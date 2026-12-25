@@ -45,7 +45,7 @@ export interface Swap {
 
 const SLIPPAGE = 50;
 /** The Jupiter route. Its threshold is not below the order minimum + gas fee; settle in the program still has the last word. */
-export async function jupiterSwap(o: FillOrder, filler: PublicKey, keep: bigint, opt: JupiterOptions = {}): Promise<Swap> {
+export async function jupiterSwap(o: Pick<FillOrder, "amountIn" | "minOut">, filler: PublicKey, keep: bigint, opt: JupiterOptions = {}): Promise<Swap> {
   const q = await jupiterQuote(o.amountIn, { maxAccounts: 40, ...opt, slippageBps: SLIPPAGE });
   const need = o.minOut + keep, out = BigInt(q.outAmount);
   if (out < need) throw new SwapError("price", "rate is below the order minimum");

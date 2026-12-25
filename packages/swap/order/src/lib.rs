@@ -200,6 +200,26 @@ pub struct Take<'a> {
     pub rent_payer: &'a AccountView,
     pub instructions: &'a AccountView,
 }
+/// This top-level instruction of `program` is followed by its instruction `settle_tag` with accounts [order, filler, ..].
+pub fn settle_follows(instructions: &AccountView, program: &Address, settle_tag: u8, order: &Address, filler: &Address) -> ProgramResult {
+    let ix = Instructions::try_from(instructions)?;
+    let me = ix.load_current_index() as usize;
+    // A call through CPI: the current top-level instruction is a foreign one.
+    ensure(ix.load_instruction_at(me)?.get_program_id() == program, E_NOT_TOP_LEVEL)?;
+    for i in me + 1..ix.num_instructions() {
+        let n = ix.load_instruction_at(i)?;
+        if n.get_program_id() == program
+            && n.get_instruction_data().first() == Some(&settle_tag)
+            && n.num_account_metas() >= 2
+            && n.get_instruction_account_at(0)?.key == *order
+            && n.get_instruction_account_at(1)?.key == *filler
+        {
+            return Ok(());
+        }
+    }
+    Err(err(E_NO_SETTLE))
+}
+
 /// Gives ZEC to the filler if this very transaction later has a `settle` of the same order from the same filler.
 /// If `settle` is not reached or fails, the whole transaction is rolled back.
 /// Contract with the pool: the settle instruction starts with byte `settle_tag`, accounts [order, filler, ..].
@@ -214,26 +234,7 @@ pub fn take(a: Take, program: &Address, bump: u8, settle_tag: u8) -> ProgramResu
         o.state = TAKEN;
         o.nullifier
     };
-    {
-        let ix = Instructions::try_from(a.instructions)?;
-        let me = ix.load_current_index() as usize;
-        // A call through CPI: the current top-level instruction is a foreign one.
-        ensure(ix.load_instruction_at(me)?.get_program_id() == program, E_NOT_TOP_LEVEL)?;
-        let mut found = false;
-        for i in me + 1..ix.num_instructions() {
-            let n = ix.load_instruction_at(i)?;
-            if n.get_program_id() == program
-                && n.get_instruction_data().first() == Some(&settle_tag)
-                && n.num_account_metas() >= 2
-                && n.get_instruction_account_at(0)?.key == key
-                && n.get_instruction_account_at(1)?.key == *a.filler.address()
-            {
-                found = true;
-                break;
-            }
-        }
-        ensure(found, E_NO_SETTLE)?;
-    }
+    settle_follows(a.instructions, program, settle_tag, &key, a.filler.address())?;
     drain(a.order, a.order_token, a.filler_token, a.rent_payer, &nullifier, bump)?;
     let lamports = a.filler.lamports();
     load(a.order, program)?.filler_lamports = lamports;
@@ -257,6 +258,13 @@ pub enum Pay {
 }
 impl Pay {
     pub const LEN: usize = 9;
+    /// have: the balance of the filler now, had: right after take.
+    pub fn amount(self, have: u64, had: u64) -> u64 {
+        match self {
+            Self::Exact(v) => v,
+            Self::Proceeds { keep } => have.saturating_sub(had).saturating_sub(keep),
+        }
+    }
     pub fn read(d: &[u8]) -> Result<Self, ProgramError> {
         if d.len() != Self::LEN {
             return Err(ProgramError::InvalidInstructionData);
@@ -284,10 +292,7 @@ pub fn settle(a: Settle, program: &Address, pay: Pay, sol_vault: &Address) -> Re
     let (kind, recipient, amount_out) = {
         let o = load(a.order, program)?;
         ensure(o.state == TAKEN, E_STATE)?;
-        let amount_out = match pay {
-            Pay::Exact(v) => v,
-            Pay::Proceeds { keep } => have.saturating_sub(o.filler_lamports).saturating_sub(keep),
-        };
+        let amount_out = pay.amount(have, o.filler_lamports);
         ensure(amount_out >= o.min_out, E_MIN_OUT)?;
         ensure(&o.rent_payer == a.rent_payer.address().as_array(), E_ACCOUNT)?;
         (o.out_kind, o.recipient, amount_out)

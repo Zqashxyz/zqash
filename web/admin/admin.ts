@@ -86,7 +86,7 @@ const card = (title: string, ...c: (Child | Child[])[]) => h("section", { classN
 const button = (text: string, f: () => void, className = "") => h("button", { type: "button", className, onclick: f }, text);
 const save = (section: string, value: () => Any, done = "Saved") => button("Save", () => act(done, async () => api("settings", { section, rev: S.settings.rev, value: value() })), "main");
 const table = (head: string[], rows: (Child | Child[])[][], numeric: number[] = []) =>
-  h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, head.map((x, i) => h("th", { className: numeric.includes(i) ? "n" : "" }, x)))), h("tbody", {}, rows.map((r) => h("tr", {}, r.map((x, i) => h("td", { className: numeric.includes(i) ? "n" : "" }, x)))))));
+  h("div", { className: "scroll" }, h("table", {}, h("thead", {}, h("tr", {}, head.map((x, i) => h("th", { className: numeric.includes(i) ? "n" : "" }, x)))), h("tbody", {}, rows.map((r) => h("tr", {}, r.map((x, i) => h("td", { className: numeric.includes(i) ? "n" : "", title: head[i]! }, x)))))));
 
 // The pool admin wallet: it signs, its key is not on the server.
 function wallet(): Any {
@@ -146,6 +146,13 @@ const pages: Record<string, [string, () => (Node | null)[]]> = {
       p && card("Pool, on chain", h("p", { className: "note" }, "Signed by the pool admin wallet: ", h("span", { className: "mono" }, p.admin), ". Withdrawals can never be stopped."),
         h("div", { className: "fields" }, fee!.el), h("div", { className: "row" }, button("Change fee", () => change({ kind: "configure", paused: p.paused, feeBps: Math.round(fee!.num() * 100) }), "main"),
           button(p.paused ? "Open deposits" : "Pause deposits", () => change({ kind: "configure", paused: !p.paused, feeBps: p.feeBps }), p.paused ? "" : "stop"))),
+      p?.bags && (S.settings.flags.bags ?? "off") !== "off" && (() => {
+        const f = field("Fee for hiding a coin, SOL", (p.bags.fee || 1_000_000) / 1e9), go = (open: boolean) => change({ kind: "bags", open, fee: Math.round(f.num() * 1e9) });
+        return card("Bags, on chain", h("p", {}, `Coins are ${p.bags.open ? "" : "not "}taken in. Different coins so far: ${p.bags.count}.`), h("p", { className: "note" }, "What is already hidden can always be taken out."),
+          h("div", { className: "fields" }, f.el), h("div", { className: "row" }, button("Change fee", () => go(p.bags.open)), button(p.bags.open ? "Stop taking coins" : "Take coins in", () => go(!p.bags.open), p.bags.open ? "stop" : "main")));
+      })(),
+      p?.bags && (S.settings.flags.orders ?? "off") !== "off" && card("Dark Orders, on chain", h("p", {}, `New orders are ${p.bags.orders ? "" : "not "}taken.`), h("p", { className: "note" }, "Open orders still sell, cancel and run out. SOL from a sale needs room under the SOL limit of the pool: without it an order waits."),
+        h("div", { className: "row" }, button(p.bags.orders ? "Stop taking orders" : "Take orders", () => change({ kind: "bags", open: p.bags.open, fee: p.bags.fee, orders: !p.bags.orders }), p.bags.orders ? "stop" : "main"))),
       ...(p?.assets ?? []).map((x: Any) => {
         const cap = field("Pool limit", units(x.cap, x.decimals)), min = field("Smallest deposit", units(x.minDeposit, x.decimals));
         return card(coin(x.asset) + " limits, on chain", h("div", { className: "fields" }, cap.el, min.el), h("div", { className: "row" },

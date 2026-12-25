@@ -7,12 +7,17 @@ export interface Asset {
   minIssue: bigint;
   ladder: string[];
 }
-export const asset = (id: number): Asset => (config.assets as Record<number, Asset>)[id]!;
+const others: Record<number, Asset> = {};
+/** Assets that are not in the config: their names come with the account. */
+export function learn(list: Record<number, { symbol: string; decimals: number }>) {
+  for (const [id, x] of Object.entries(list)) others[Number(id)] = { symbol: x.symbol, decimals: x.decimals, minDeposit: 1n, minIssue: 1n, ladder: [] };
+}
+export const asset = (id: number): Asset => (config.assets as Record<number, Asset>)[id] ?? others[id] ?? { symbol: "", decimals: 0, minDeposit: 1n, minIssue: 1n, ladder: [] };
 
 /** An amount without extra zeros. Extra digits are dropped, not rounded up: we must not show more than there is. */
-export function format(amount: bigint, id: number, digits = 5): string {
-  const d = asset(id).decimals, s = amount.toString().padStart(d + 1, "0");
-  const whole = s.slice(0, -d).replace(/\B(?=(\d{3})+$)/g, ","), part = s.slice(-d).slice(0, digits).replace(/0+$/, "");
+export function format(amount: bigint, id: number | { decimals: number }, digits = 5): string {
+  const d = (typeof id === "number" ? asset(id) : id).decimals, s = amount.toString().padStart(d + 1, "0");
+  const whole = s.slice(0, s.length - d).replace(/\B(?=(\d{3})+$)/g, ","), part = s.slice(s.length - d).slice(0, digits).replace(/0+$/, "");
   return part ? `${whole}.${part}` : whole;
 }
 export const money = (amount: bigint, id: number, digits?: number) => `${format(amount, id, digits)} ${asset(id).symbol}`;

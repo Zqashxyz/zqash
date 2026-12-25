@@ -1,13 +1,17 @@
+import { PublicKey } from "@solana/web3.js";
 import { base58 } from "@scure/base";
+import { coinAccount } from "./bags.ts";
 import { ZERO, digestBytes, equal, hex, type Digest } from "./bytes.ts";
 import { dropRho } from "./drops.ts";
-import type { DepositEvent, PoolEvent, SeenEvent, TransactEvent } from "./events.ts";
+import type { ClosedEvent, DepositEvent, PoolEvent, SeenEvent, SoldEvent, TransactEvent } from "./events.ts";
 import type { AccountKey, Scope } from "./keys.ts";
+import { openLimit, proceedsNumber } from "./limits.ts";
 import { NoteKind, SOL, commitment, decryptNote, deriveNote, nullifier, ownerOf, type NotePlain } from "./note.ts";
 import { compress } from "./poseidon2.ts";
 import { Action } from "./statement.ts";
 import { readTicketId } from "./tickets.ts";
 import { Tree } from "./tree.ts";
+import { BAGS, FIRST_WIDE, ORDERS, type CoinInfo } from "./wide.ts";
 
 export interface OwnNote {
   number: bigint;
@@ -28,7 +32,9 @@ export interface IssuedWallet {
   ticket?: string;
 }
 export interface HistoryItem {
-  type: "deposit" | "return" | "issue" | "withdraw" | "convert" | "internal" | "drop";
+  /** hide and take: a coin from a fresh wallet and to a fresh wallet. topup: SOL for fees to a wallet that was issued before.
+   *  placed, sold, unsold: a dark order, a part of it, what it returned */
+  type: "deposit" | "return" | "issue" | "withdraw" | "convert" | "internal" | "drop" | "hide" | "take" | "topup" | "placed" | "sold" | "unsold";
   asset: number;
   amount: bigint;
   fee: bigint;
@@ -39,13 +45,46 @@ export interface HistoryItem {
   time: number;
   /** swap: how much SOL came out and how it ended */
   order?: { nf1: string; status: "open" | "settled" | "refunded"; amountOut?: bigint };
+  /** sold: the SOL that came in */
+  got?: bigint;
 }
+/** A dark order as the pool data tells it. The same on any device with the same key. */
+export interface Limit {
+  nf1: string;
+  asset: number;
+  amount: bigint;
+  /** unix, seconds */
+  deadline: number;
+  number: bigint;
+  /** what the whole order was worth when it was placed, lamports, 0: unknown */
+  worth: bigint;
+  parts: { amount: bigint; minOut: bigint; got?: bigint; signature?: string; time?: number }[];
+  state: "open" | "sold" | "cancelled" | "expired";
+  /** coins that came back unsold */
+  back?: bigint;
+  time: number;
+  signature: string;
+}
+/** How well a coin hides: the public deposits of it, and how many of them are ours. */
+export interface CoinCrowd extends CoinInfo {
+  deposits: number;
+  mine: number;
+  /** different wallets of other people, no more than CROWD: beyond that the exact number changes nothing */
+  others: string[];
+}
+export const CROWD = 100;
 /** Everything the account learns from public pool data. The same on any device with the same key. */
 export interface Ledger {
   /** how many pool events are processed */
   cursor: number;
   /** The same number, written only by code that knows about drops. Different: an older tab has read on without seeing them, and everything is read again. */
   dropCursor?: number;
+  /** The same for coins (bags.ts). */
+  coinCursor?: number;
+  coins?: Record<number, CoinCrowd>;
+  /** The same for dark orders. */
+  limitCursor?: number;
+  limits?: Limit[];
   leaves: number;
   rootSeq: bigint;
   notes: OwnNote[];
@@ -58,7 +97,7 @@ export class SyncError extends Error {}
 
 /** What an event means for the account. Operations use it to see that their step went through. */
 export type Fact =
-  | { type: "deposited"; number: bigint; amount: bigint; signature: string }
+  | { type: "deposited"; number: bigint; asset: number; amount: bigint; signature: string }
   | { type: "landed"; change: bigint | null; nf: string[]; signature: string }
   | { type: "settled"; nf1: string; amountOut: bigint; signature: string }
   | { type: "refunded"; nf1: string; signature: string };
@@ -85,6 +124,8 @@ export class Scanner {
       this.#leaves(l, tree, e);
       this.#read(l, s, facts);
       l.dropCursor = ++l.cursor;
+      if (BAGS) l.coinCursor = l.cursor;
+      if (ORDERS) l.limitCursor = l.cursor;
     }
     return facts;
   }
@@ -115,19 +156,29 @@ export class Scanner {
   }
   #open = (ct: Uint8Array) => decryptNote(this.#cipher, ct);
 
+  #crowd(l: Ledger, e: DepositEvent, address: string, mine: boolean) {
+    if (e.asset < FIRST_WIDE || !e.coin) return;
+    const c = ((l.coins ??= {})[e.asset] ??= { ...e.coin, deposits: 0, mine: 0, others: [] }), id = address.slice(0, 12);
+    c.deposits++;
+    if (mine) c.mine++;
+    else if (c.others.length < CROWD && !c.others.includes(id)) c.others.push(id);
+  }
+
   #read(l: Ledger, s: SeenEvent, facts: Fact[]) {
     const e = s.event, meta = { signature: s.signature, time: s.time };
     if (e.type === "deposit") {
-      const n = this.#open(e.ct);
-      if (!this.#add(l, n, e.asset, e.amount, e.index, e.cm)) return this.#addDrop(l, s, e);
-      const address = base58.encode(e.depositor), w = l.wallets.find((x) => x.address === address);
-      l.history.push({ type: w ? "return" : "deposit", asset: e.asset, amount: e.amount, fee: e.fee, address, ...(w && { walletIndex: w.index }), ...meta });
-      facts.push({ type: "deposited", number: n!.number, amount: e.amount, signature: s.signature });
+      const n = this.#open(e.ct), mine = this.#add(l, n, e.asset, e.amount, e.index, e.cm), address = base58.encode(e.depositor);
+      if (BAGS) this.#crowd(l, e, address, mine);
+      if (!mine) return this.#addDrop(l, s, e);
+      const w = l.wallets.find((x) => x.address === address);
+      l.history.push({ type: BAGS && e.asset >= FIRST_WIDE ? "hide" : w ? "return" : "deposit", asset: e.asset, amount: e.amount, fee: e.fee, address, ...(w && { walletIndex: w.index }), ...meta });
+      facts.push({ type: "deposited", number: n!.number, asset: e.asset, amount: e.amount, signature: s.signature });
       return;
     }
     if (e.type === "transact") return this.#transact(l, e, meta, facts);
+    if (ORDERS && (e.type === "sold" || e.type === "closed")) return this.#limit(l, e, meta);
     const nf1 = hex(e.nf1), o = l.orders[nf1];
-    if (!o) return;
+    if (!o || e.type === "sold" || e.type === "closed") return;
     const h = l.history.find((x) => x.order?.nf1 === nf1);
     if (e.type === "settled") {
       if (e.leaf) this.#add(l, o.out, SOL, e.amountOut, e.leaf.index, e.leaf.cm);
@@ -141,6 +192,20 @@ export class Scanner {
       facts.push({ type: "refunded", nf1, signature: s.signature });
     }
     delete l.orders[nf1];
+  }
+  #limit(l: Ledger, e: SoldEvent | ClosedEvent, meta: { signature: string; time: number }) {
+    const o = l.limits?.find((x) => x.nf1 === hex(e.nf1)), note = (number: bigint): NotePlain => ({ asset: 0, kind: 0, tag: 0, amount: 0n, number });
+    if (!o) return;
+    if (e.type === "sold") {
+      this.#add(l, note(proceedsNumber(o.number, e.part)), SOL, e.amountOut, e.index, e.cm);
+      Object.assign(o.parts[e.part]!, { got: e.amountOut, ...meta });
+      if (o.parts.every((p) => p.got !== undefined)) o.state = "sold";
+      l.history.push({ type: "sold", asset: o.asset, amount: e.amountIn, fee: 0n, got: e.amountOut, ...meta });
+      return;
+    }
+    this.#add(l, note(o.number), e.asset, e.amount, e.index, e.cm);
+    Object.assign(o, { state: e.cancelled ? "cancelled" : "expired", back: e.amount });
+    l.history.push({ type: "unsold", asset: o.asset, amount: e.amount, fee: 0n, ...meta });
   }
   #transact(l: Ledger, e: TransactEvent, meta: { signature: string; time: number }, facts: Fact[]) {
     const nf = [hex(e.nf1), hex(e.nf2)];
@@ -157,22 +222,31 @@ export class Scanner {
       l.history.push({ type: "internal", asset, amount: 0n, fee: e.fee, ...meta });
       return;
     }
-    const to = e.order ? e.order.terms.recipient : e.recipient;
+    if (ORDERS && e.limit) {
+      const s = openLimit(this.#cipher, e.limit.sealed);
+      if (s) (l.limits ??= []).push({ nf1: nf[0]!, asset: e.asset, amount: e.amount, deadline: Number(e.limit.deadline), number: s.number, worth: s.worth, parts: e.limit.parts.map((p, i) => ({ amount: p.amount, minOut: s.minOuts[i] ?? 0n })), state: "open", ...meta });
+      l.history.push({ type: "placed", asset, amount: e.amount, fee: 0n, ...meta });
+      return;
+    }
+    let to = e.order ? e.order.terms.recipient : e.recipient;
+    const coin = BAGS && e.asset >= FIRST_WIDE ? e.coin : undefined;
     const toNote = e.order?.terms.outKind === 1;
-    let walletIndex: number | undefined;
+    let walletIndex: number | undefined, again = false;
     if (a?.tag && !toNote) {
       const w = this.#key.wallet(this.#scope.cluster, a.tag - 1);
+      // A coin comes to a token account of the wallet.
+      if (BAGS && coin && coinAccount(coin, new PublicKey(w.address)).toBase58() === base58.encode(to)) to = base58.decode(w.address);
       if (w.address === base58.encode(to)) {
         walletIndex = w.index;
         const have = l.wallets.find((x) => x.index === w.index);
-        if (have) have.funded ||= !e.order;
+        if (have) (again = BAGS && have.funded && asset === SOL), (have.funded ||= !e.order);
         else l.wallets.push({ index: w.index, address: w.address, funded: !e.order, ...(a.data && { ticket: readTicketId(a.data) }) });
       }
     }
     const nf1 = nf[0]!;
     if (e.order) l.orders[nf1] = { asset: e.asset, refund: this.#open(e.order.refundCt), out: this.#open(e.order.outCt) };
     l.history.push({
-      type: toNote ? "convert" : walletIndex === undefined ? "withdraw" : "issue",
+      type: BAGS && coin ? "take" : toNote ? "convert" : walletIndex === undefined ? "withdraw" : BAGS && again ? "topup" : "issue",
       asset, amount: e.amount, fee: e.fee, ...meta,
       ...(!toNote && { address: base58.encode(to) }),
       ...(walletIndex !== undefined && { walletIndex }),

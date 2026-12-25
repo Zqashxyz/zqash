@@ -18,13 +18,15 @@ export interface PoolView {
   treasury: string;
   feeBps: number;
   paused: boolean;
+  /** coins that anyone can add: the switch, the flat fee in lamports, how many there are */
+  bags: { open: boolean; fee: number; count: number; orders: boolean };
   assets: AssetView[];
 }
 export function readPool(d: Uint8Array): PoolView {
   if (new TextDecoder().decode(d.subarray(0, 8)) !== "ZQPOOL01") throw new Error("this is not a pool");
   const v = view(d), key = (at: number) => new PublicKey(d.subarray(at, at + 32)).toBase58();
   return {
-    admin: key(40), feeSigner: key(104), treasury: key(136), feeBps: v.getUint16(234, true), paused: d[237] === 1,
+    admin: key(40), feeSigner: key(104), treasury: key(136), feeBps: v.getUint16(234, true), paused: d[237] === 1, bags: { open: (d[248]! & 1) === 1, orders: (d[248]! & 2) === 2, fee: v.getUint32(244, true), count: v.getUint32(240, true) },
     assets: Array.from({ length: d[238]! }, (_, i) => {
       const at = 256 + i * 96, u = (n: number) => v.getBigUint64(at + n, true);
       return { asset: i + 1, mint: key(at), total: u(32), cap: u(40), minDeposit: u(48), fees: u(56), decimals: d[at + 65]! };

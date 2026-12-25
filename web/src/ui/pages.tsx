@@ -81,7 +81,7 @@ export function History({ v, go }: { v: View; go: Go }) {
   return (
     <section className="card wide en" aria-labelledby="h-hi">
       <div className="hd"><div><h1 id="h-hi">History</h1><p className="mut" style={{ fontSize: 13, lineHeight: "18px" }}>Only you see this list.</p></div><Hidden /></div>
-      <div className="filt" role="group" aria-label="Show">{(["all", "deposit", "issue", "return", "withdraw", "convert", "refund", "drop"] as const).filter((k) => k !== "drop" || v.history.some((h) => h.type === k)).map((k) => <button key={k} type="button" aria-pressed={f === k} onClick={() => setF(k)}>{k === "all" ? "All" : TYPE[k][0]}</button>)}</div>
+      <div className="filt" role="group" aria-label="Show">{(["all", "deposit", "issue", "return", "withdraw", "convert", "refund", "drop", ...((__BAGS__ ? ["hide", "take", "topup"] : []) as ("hide" | "take" | "topup")[]), ...((__ORDERS__ ? ["placed", "sold", "unsold"] : []) as ("placed" | "sold" | "unsold")[])] as const).filter((k, i) => i < 7 || v.history.some((h) => h.type === k)).map((k) => <button key={k} type="button" aria-pressed={f === k} onClick={() => setF(k)}>{k === "all" ? "All" : TYPE[k][0]}</button>)}</div>
       <div className="scr" tabIndex={0} aria-label="History list" key={f}>
         {ops.map((o) => <OpRow key={o.id} o={o} go={go} />)}
         {list.map((h, i) => [(!i || day(h) !== day(list[i - 1]!)) && day(h) && <p className="day" key={"d" + h.signature + i}>{day(h)}</p>, <HistRow key={h.type + h.signature + (list.length - i)} h={h} wide />])}

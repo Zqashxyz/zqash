@@ -57,7 +57,7 @@ impl Env {
     fn go(&mut self, s: &Spend) -> Sent {
         self.p.transact(&mut self.l, &self.relayer, s, self.relayer_zec)
     }
-    fn total(&mut self, asset: u8) -> u64 {
+    fn total(&mut self, asset: u32) -> u64 {
         let d = self.l.data(&self.p.pool).unwrap();
         let at = 256 + 96 * (asset as usize - 1) + 32;
         u64::from_le_bytes(d[at..at + 8].try_into().unwrap())
@@ -189,7 +189,7 @@ fn deposits() {
     let mut ix = e.p.deposit_ix(user.pubkey(), None, None, &Note::new(SOL, GOLD), 0);
     ix.data[1] = 3;
     assert_eq!(code(e.l.send(&[ix.clone()], &[&user])), Some(110));
-    ix.data[1] = ZEC;
+    ix.data[1] = ZEC as u8;
     assert_eq!(code(e.l.send(&[ix], &[&user])), Some(100), "SOL vault passed off as ZEC");
     // Deposit "ZEC" with a foreign token.
     let fake = Keypair::new().pubkey();
@@ -474,11 +474,11 @@ fn admin_and_pause() {
     e.p.track(m.cm(), [0; 8]);
 
     // A stranger controls nothing.
-    let fees = |dest: Address, who: &Keypair, v: Address| ix(id, 6, &[&[SOL]], vec![w(pool), w(v), w(dest), rs(who.pubkey()), r(SYS)]);
+    let fees = |dest: Address, who: &Keypair, v: Address| ix(id, 6, &[&[SOL as u8]], vec![w(pool), w(v), w(dest), rs(who.pubkey()), r(SYS)]);
     let v = e.p.vault(SOL);
     for (name, x) in [
         ("settings", conf(1, 0, &thief)),
-        ("limits", ix(id, 3, &[&[SOL], &[0; 16]], vec![w(pool), rs(thief.pubkey())])),
+        ("limits", ix(id, 3, &[&[SOL as u8], &[0; 16]], vec![w(pool), rs(thief.pubkey())])),
         ("admin", ix(id, 4, &[thief.pubkey().as_ref()], vec![w(pool), rs(thief.pubkey())])),
         ("accept admin", ix(id, 5, &[], vec![w(pool), rs(thief.pubkey())])),
         ("fees", fees(treasury, &thief, v)),
@@ -518,7 +518,7 @@ fn admin_and_pause() {
 
     // Pause and a zero cap: deposits are blocked, withdrawals work.
     e.l.send(&[conf(1, 0, &admin)], &[&admin]).unwrap();
-    e.l.send(&[ix(id, 3, &[&[SOL], &[0; 16]], vec![w(pool), rs(admin.pubkey())])], &[&admin]).unwrap();
+    e.l.send(&[ix(id, 3, &[&[SOL as u8], &[0; 16]], vec![w(pool), rs(admin.pubkey())])], &[&admin]).unwrap();
     assert_eq!(code(e.l.send(&[e.p.deposit_ix(user.pubkey(), None, None, &m, 0)], &[&user])), Some(107));
     let s = e.exit(n, GOLD, 0);
     e.go(&s).expect("withdrawal while paused");
@@ -653,7 +653,7 @@ fn swap_orders() {
     let (o, s) = e.open(z, terms(0, amount, 25 * GOLD, now + 60, fresh.to_bytes(), to_bytes(&back.partial())), amount);
     s.unwrap();
     let a = e.admin.insecure_clone();
-    e.l.send(&[ix(e.p.id, 2, &[&[1], &[0; 66]], vec![w(e.p.pool), rs(a.pubkey())]), ix(e.p.id, 3, &[&[ZEC], &[0; 16]], vec![w(e.p.pool), rs(a.pubkey())])], &[&a]).unwrap();
+    e.l.send(&[ix(e.p.id, 2, &[&[1], &[0; 66]], vec![w(e.p.pool), rs(a.pubkey())]), ix(e.p.id, 3, &[&[ZEC as u8], &[0; 16]], vec![w(e.p.pool), rs(a.pubkey())])], &[&a]).unwrap();
     e.l.warp(61);
     assert_eq!(code(e.l.send(&e.fill_ixs(&o, &f, ft, fresh, 26 * GOLD), &[&f])), Some(202), "fill after the deadline");
     let mut bad = e.refund_ix(&o);
@@ -677,7 +677,7 @@ fn swap_orders() {
     let now = e.l.now();
     let good = to_bytes(&back.partial());
     let z = {
-        e.l.send(&[ix(e.p.id, 2, &[&[0], &[0; 66]], vec![w(e.p.pool), rs(a.pubkey())]), ix(e.p.id, 3, &[&[ZEC], &(1u64 << 50).to_le_bytes(), &[0; 8]], vec![w(e.p.pool), rs(a.pubkey())])], &[&a]).unwrap();
+        e.l.send(&[ix(e.p.id, 2, &[&[0], &[0; 66]], vec![w(e.p.pool), rs(a.pubkey())]), ix(e.p.id, 3, &[&[ZEC as u8], &(1u64 << 50).to_le_bytes(), &[0; 8]], vec![w(e.p.pool), rs(a.pubkey())])], &[&a]).unwrap();
         e.zec(5_00000000)
     };
     for (name, t, want) in [

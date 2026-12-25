@@ -12,6 +12,9 @@ export const env = (k: string, d?: string) => {
 export const dataDir = () => env("ZQASH_DATA");
 export const feedDir = () => env("ZQASH_FEED_DIR", join(dataDir(), "feed"));
 
+/** Shared by the relayer and the filler, nobody else. */
+export const ordersPath = () => env("ZQASH_ORDERS", join(dataDir(), "orders.sqlite"));
+
 export function loadPool() {
   const file = JSON.parse(readFileSync(env("ZQASH_POOL"), "utf8")) as PoolFile;
   return { file, pool: poolConfig(file) };

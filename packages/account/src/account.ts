@@ -1,30 +1,40 @@
 import { PublicKey, Transaction } from "@solana/web3.js";
-import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { AccountLayout, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { ed25519 } from "@noble/curves/ed25519.js";
 import { base58 } from "@scure/base";
 import { ZERO, digestBytes, hex, randomBytes, type Digest, P, view } from "./bytes.ts";
+import { BAG_SPACE, HIDE_UNITS, addBagIx, bagAddress, bagRules, coinAccount, hideIx, plainCoin, readBag } from "./bags.ts";
 import { SealedStore, decode, encode, type Store } from "./codec.ts";
 import { dropAddress, dropRho } from "./drops.ts";
-import type { OrderTerms } from "./events.ts";
-import { AccountKey, importKeyFile, type FreshWallet, type Scope } from "./keys.ts";
-import { Scanner, emptyLedger, type Fact, type Ledger, type OwnNote } from "./ledger.ts";
+import type { LimitTerms, OrderTerms } from "./events.ts";
+import { AccountKey, cancelSecret, importKeyFile, type FreshWallet, type Scope } from "./keys.ts";
+import { Scanner, emptyLedger, type CoinCrowd, type Fact, type Ledger, type Limit, type OwnNote } from "./ledger.ts";
+import { MAX_ORDER_LIFE, MAX_PARTS, limitTargets, makeLimit, type LimitPart, type LimitSecret } from "./limits.ts";
 import { NoteKind, SOL, commitment, deriveNote, encryptNote, nullifier, randomNoteNumber } from "./note.ts";
 import type { MainWallet, Ports, QueuePlace } from "./ports.ts";
 import { CLOSE_BATCH, DEPOSIT_UNITS, budgetIxs, depositIx, mintOf, networkFee, planSweep, splitDeposit, transaction, type PoolConfig, type SweepPlan } from "./solana.ts";
 import { Action, type Statement, type Witness, type WitnessInput } from "./statement.ts";
 import { ticketData, type Ticket } from "./tickets.ts";
 import { DEPTH, Tree } from "./tree.ts";
+import { BAGS, FIRST_WIDE, ORDERS } from "./wide.ts";
 
 /** Deposit and return: planned, signing, signed, done. */
 export interface DepositOp {
   id: string;
-  kind: "deposit" | "return";
+  /** hide: a coin from a fresh wallet */
+  kind: "deposit" | "return" | "hide";
   state: "planned" | "signing" | "signed" | "done" | "cancelled";
   asset: number;
   from: string;
   walletIndex?: number;
   /** null: the whole balance */
   want: bigint | null;
+  /** a coin: its number is known only after it is in the pool */
+  mint?: string;
+  /** operations that must end before this one */
+  after?: string[];
+  /** the operation that brings SOL for the fees to the wallet */
+  topup?: string;
   /** The tier fee the user saw. Absent: the regular pool fee. */
   feeBps?: number;
   /** one note number for all attempts: this is how we recognize our deposit in the pool */
@@ -42,7 +52,9 @@ export interface DepositOp {
  *  waiting, planned, proved, sent, [ordered], done. A swap may end as refunded: the money is back in the account. */
 export interface SpendOp {
   id: string;
-  kind: "issue" | "withdraw" | "convert" | "merge";
+  /** take: a coin to a fresh wallet, always next to an issue that brings SOL there and pays the relayer for both. topup: SOL for fees.
+   *  limit: a dark order, always next to a fee: a hidden transfer that pays for it. */
+  kind: "issue" | "withdraw" | "convert" | "merge" | "take" | "topup" | "limit" | "fee";
   state: "waiting" | "planned" | "proved" | "sent" | "ordered" | "done" | "refunded" | "cancelled" | "superseded";
   asset: number;
   amount: bigint;
@@ -60,7 +72,13 @@ export interface SpendOp {
   submitted: boolean;
   inputs: number[];
   ticket?: Ticket;
-  plan?: { fee: bigint; relayer: string; dummies: [Digest, Digest]; ct1: Uint8Array; ct2: Uint8Array; change: bigint; order?: { terms: OrderTerms; refundCt: Uint8Array; outCt: Uint8Array } };
+  /** limit: what to sell and for how long, seconds */
+  limit?: { parts: LimitPart[]; secret: LimitSecret; life: number };
+  /** issue: the coin that goes to the same wallet */
+  pays?: string;
+  /** take: the issue that pays for it */
+  gas?: string;
+  plan?: { fee: bigint; relayer: string; dummies: [Digest, Digest]; ct1: Uint8Array; ct2: Uint8Array; change: bigint; order?: { terms: OrderTerms; refundCt: Uint8Array; outCt: Uint8Array }; limit?: LimitTerms };
   statement?: Statement;
   nf1?: string;
   /** place in the relayer queue at the last look */
@@ -79,9 +97,11 @@ interface State {
   nextWallet: number;
   ledger: Ledger;
   ops: Op[];
+  /** dark orders the user has cancelled, until the pool shows it */
+  cancelling?: string[];
 }
 export class AccountError extends Error {
-  readonly code: "backup-first" | "insufficient" | "too-small" | "not-cancellable" | "no-wallet" | "wrong-key" | "nothing-to-return" | "busy" | "bad-address" | "wallet-limit" | "no-ticket";
+  readonly code: "backup-first" | "insufficient" | "too-small" | "not-cancellable" | "no-wallet" | "wrong-key" | "nothing-to-return" | "busy" | "bad-address" | "wallet-limit" | "no-ticket" | "no-gas" | "coin" | "coins-off" | "orders-off" | "order-terms";
   constructor(code: AccountError["code"]) {
     super(code);
     this.code = code;
@@ -89,6 +109,21 @@ export class AccountError extends Error {
 }
 const FINAL = new Set(["done", "refunded", "cancelled", "superseded"]);
 export const isFinal = (o: Op) => FINAL.has(o.state);
+/** SOL that comes together with a coin: enough to sell it. */
+export const TAKE_GAS = 10_000_000n;
+/** SOL sent to a wallet that has a coin and nothing for the fees. */
+const TOPUP = 5_000_000n;
+/** Less than this the pool does not take in. */
+const MIN_SOL_IN = 1_000_000n;
+export interface CoinHolding extends Omit<CoinCrowd, "others"> {
+  asset: number;
+  total: bigint;
+  available: bigint;
+  /** One operation spends two notes, coins are not merged: no more than this at once. */
+  max: bigint;
+  /** different wallets of other people that hid this coin, up to CROWD */
+  others: number;
+}
 const isSpend = (o: Op): o is SpendOp => "outs" in o;
 /** Order deadline counted from the scheduled issue time. The program does not accept more than an hour. */
 const ORDER_LIFETIME = 900;
@@ -110,6 +145,28 @@ export interface AccountOptions {
   depositFeeBps?: number;
 }
 
+/** Coins in the account. Apart from the class: a site built without them does not even have these names. */
+export let coins: {
+  /** Every coin of the pool by its number. */
+  known(a: Account): Readonly<Record<number, CoinCrowd>>;
+  /** Coins in the account and how well each of them hides. */
+  list(a: Account): CoinHolding[];
+  /** A coin to a new wallet, with SOL for selling it there. Two requests to the relayer, both can be left with it: the tab may close. Returns the issue. */
+  takeOut(a: Account, asset: number, amount: bigint, delay?: number, ticket?: Ticket): Promise<string>;
+};
+export interface LimitView extends Limit {
+  /** Cancel was chosen, the pool does not show it yet. */
+  cancelling: boolean;
+}
+/** Dark orders, in the same way. */
+export let limits: {
+  /** Every order of this account, the newest ahead. */
+  list(a: Account): LimitView[];
+  /** Sells hidden coins at a price. The tab may close as soon as the relayer has it. worth: what they are worth now. */
+  place(a: Account, asset: number, parts: LimitPart[], life: number, worth: bigint): Promise<string>;
+  /** Safe to repeat. What was sold before the cancel stays sold. */
+  cancel(a: Account, nf1: string): Promise<void>;
+};
 /**
  * The account. One rule for all operations: write down what we are about to do, then do it.
  * Only the public pool data decides whether a step went through, so any step can be repeated:
@@ -127,6 +184,85 @@ export class Account {
   #main: MainWallet | null = null;
   #hurrying = new Map<string, Promise<void>>();
 
+  static {
+    if (BAGS) coins = {
+      known: (a) => a.#s.ledger.coins ?? {},
+      list(a) {
+        const taken = a.#reserved();
+        return Object.entries(a.#s.ledger.coins ?? {}).flatMap(([k, c]) => {
+          const asset = Number(k), b = a.balance(asset);
+          if (!b.total) return [];
+          const free = a.#unspent(asset).filter((n) => !taken.has(n.index)).map((n) => n.amount).sort((x, y) => (x < y ? 1 : -1));
+          return [{ ...c, asset, ...b, max: (free[0] ?? 0n) + (free[1] ?? 0n), others: c.others.length }];
+        });
+      },
+      async takeOut(a, asset, amount, delay = 0, ticket) {
+        const { take } = await a.#o.ports.relay.info();
+        if (take === undefined) throw new AccountError("coins-off");
+        return a.#add(() => {
+          const coin = coins.list(a).find((c) => c.asset === asset);
+          // The earlier one has not chosen its notes yet: together they could want more than there is, and SOL would go out without a coin.
+          if (!coin || amount > coin.max || a.#s.ops.some((o) => (o.kind === "take" || (ORDERS && o.kind === "limit")) && o.asset === asset && !isFinal(o) && !o.inputs.length)) throw new AccountError("insufficient");
+          if (a.balance(SOL).available < TAKE_GAS + take) throw new AccountError("no-gas");
+          const walletIndex = a.#newWallet(), to = a.walletKey(walletIndex).address;
+          const issue = a.#spendOp({ kind: "issue", asset: SOL, amount: TAKE_GAS, to, walletIndex, swap: false, ...(ticket && { ticket }) }, delay);
+          const out = a.#spendOp({ kind: "take", asset, amount, to, walletIndex, swap: false }, delay);
+          out.gas = issue.id;
+          issue.pays = out.id;
+          return [issue, out];
+        }, 0);
+      },
+    };
+  }
+  static {
+    if (ORDERS) limits = {
+      list: (a) => (a.#s.ledger.limits ?? []).map((o) => ({ ...o, cancelling: o.state === "open" && !!a.#s.cancelling?.includes(o.nf1) })).reverse(),
+      async place(a, asset, parts, life, worth) {
+        const { order } = await a.#o.ports.relay.info(), amount = parts.reduce((x, p) => x + p.amount, 0n);
+        if (!order) throw new AccountError("orders-off");
+        if (!parts.length || parts.length > MAX_PARTS || parts.some((p) => p.amount <= 0n || p.minOut < order.min) || life < 600 || life > MAX_ORDER_LIFE) throw new AccountError("order-terms");
+        return a.#add(() => {
+          const coin = coins.list(a).find((c) => c.asset === asset);
+          if (!coin || amount > coin.max || a.#s.ops.some((o) => (o.kind === "take" || o.kind === "limit") && o.asset === asset && !isFinal(o) && !(o as SpendOp).inputs.length)) throw new AccountError("insufficient");
+          if (a.balance(SOL).available < order.fee) throw new AccountError("no-gas");
+          const pay = a.#spendOp({ kind: "fee", asset: SOL, amount: 0n, swap: false }, 0), sell = a.#spendOp({ kind: "limit", asset, amount, swap: false }, 0);
+          sell.limit = { parts, life, secret: { number: randomNoteNumber(), minOuts: parts.map((p) => p.minOut), worth } };
+          sell.gas = pay.id;
+          pay.pays = sell.id;
+          return [pay, sell];
+        }, 0);
+      },
+      async cancel(a, nf1) {
+        const o = a.#s.ledger.limits?.find((x) => x.nf1 === nf1);
+        if (o?.state !== "open") throw new AccountError("not-cancellable");
+        // Before the lock: a step may hold it for a long time, and the user may close the tab right after the click.
+        const sent = a.#sendCancel(o);
+        await a.#locked(async () => {
+          a.#s.cancelling = [...new Set([...(a.#s.cancelling ?? []), nf1])];
+          await a.#save();
+        });
+        await sent;
+      },
+    };
+  }
+  #sharedAt = 0;
+  #sendCancel(o: Limit) {
+    return this.#o.ports.relay.limits?.cancel(o.nf1, cancelSecret(this.#o.key, this.#scope, o.number)).catch((e) => { if (e?.name === "Crash") throw e; });
+  }
+  /** Cancels go again until the pool shows them, and lost targets are given to the filler once more. */
+  async #tend() {
+    const open = this.#s.ledger.limits?.filter((o) => o.state === "open") ?? [], port = this.#o.ports.relay.limits, going = this.#s.cancelling?.filter((x) => open.some((o) => o.nf1 === x)) ?? [];
+    if (going.length !== (this.#s.cancelling?.length ?? 0)) {
+      this.#s.cancelling = going;
+      await this.#save();
+    }
+    if (!open.length || !port) return;
+    for (const o of open) if (going.includes(o.nf1)) await this.#sendCancel(o);
+    if (this.#now() - this.#sharedAt < 60) return;
+    this.#sharedAt = this.#now();
+    const known = await port.watched();
+    for (const o of open) if (!known.includes(o.nf1) && !going.includes(o.nf1) && this.#now() - o.time > 90) await port.share(o.nf1, limitTargets(this.#o.key, this.#scope, { number: o.number, minOuts: o.parts.map((p) => p.minOut), worth: o.worth }));
+  }
   private constructor(o: AccountOptions) {
     this.#o = o;
     this.#scope = { cluster: o.pool.cluster, pool: o.pool.pool.toBytes() };
@@ -191,20 +327,20 @@ export class Account {
       return this.#depositOp({ kind: "deposit", asset, from, want: amount, ...(feeBps !== undefined && { feeBps }) });
     });
   }
-  /** All SOL from an issued wallet back into the account. burn: mints whose dust the user agreed to burn. */
-  sendBack(walletIndex: number, burn: string[] = []) {
+  /** All SOL from an issued wallet back into the account. burn: mints whose dust the user agreed to burn. hide: coins that go into the account unsold, before the SOL. */
+  sendBack(walletIndex: number, burn: string[] = [], hide: string[] = []) {
     return this.#add(() => {
       const w = this.#s.ledger.wallets.find((x) => x.index === walletIndex);
       if (!w) throw new AccountError("no-wallet");
       if (this.#s.ops.some((o) => o.kind === "return" && o.walletIndex === walletIndex && !isFinal(o))) throw new AccountError("busy");
-      return this.#depositOp({ kind: "return", asset: SOL, from: w.address, walletIndex, want: null, burn });
+      const list = BAGS ? hide.map((mint) => this.#depositOp({ kind: "hide", asset: 0, from: w.address, walletIndex, want: null, mint })) : [];
+      return [...list, this.#depositOp({ kind: "return", asset: SOL, from: w.address, walletIndex, want: null, burn, ...(list.length && { after: list.map((c) => c.id) }) })];
     });
   }
   /** A new wallet. Directly from SOL, from any other asset with a swap: the wallet always receives SOL. */
   issue(asset: number, amount: bigint, delay = 0, ticket?: Ticket) {
     return this.#add(() => {
-      const index = Math.max(this.#s.nextWallet, ...this.#s.ledger.wallets.map((w) => w.index + 1));
-      this.#s.nextWallet = index + 1;
+      const index = this.#newWallet();
       return this.#spendOp({ kind: "issue", asset, amount, to: this.walletKey(index).address, walletIndex: index, swap: asset !== SOL, ...(ticket && { ticket }) }, delay);
     });
   }
@@ -234,22 +370,22 @@ export class Account {
   /** Try again an operation that stopped after several network rejections. */
   async retry(id: string) {
     await this.#locked(async () => {
-      Object.assign(this.#op(id), { failures: 0, error: undefined });
+      for (const o of this.#pair(id)) Object.assign(o, { failures: 0, error: undefined });
       await this.#save();
     });
   }
   /** It can be cancelled while the relayer does not hold the proof and the deposit is not signed. */
   async cancel(id: string) {
     await this.#locked(async () => {
-      const o = this.#op(id);
-      if (isSpend(o) ? isFinal(o) || (o.submitted && o.state !== "waiting") : o.state !== "planned") throw new AccountError("not-cancellable");
-      o.state = "cancelled";
-      await this.#save({ ["proof/" + id]: null });
+      const live = this.#pair(id).filter((x) => !isFinal(x));
+      if (!live.length || live.some((o) => (isSpend(o) ? o.submitted && o.state !== "waiting" : o.state !== "planned"))) throw new AccountError("not-cancellable");
+      for (const o of live) o.state = "cancelled";
+      await this.#save(Object.fromEntries(live.map((o) => ["proof/" + o.id, null])));
     });
   }
   /** The Now button: do not wait for the delay. Safe to repeat. Resolves once the choice is recorded in the account. */
   hurry(id: string): Promise<void> {
-    const p = this.#hurrying.get(id) ?? this.#hurry(id).finally(() => this.#hurrying.delete(id));
+    const p = this.#hurrying.get(id) ?? Promise.all((this.#s.ops.some((x) => x.id === id) ? this.#pair(id) : []).map((x) => this.#hurry(x.id))).then(() => {}).finally(() => this.#hurrying.delete(id));
     this.#hurrying.set(id, p);
     return p;
   }
@@ -296,7 +432,8 @@ export class Account {
           if (o.state === was) break;
         }
       }
-      return this.#s.ops.some((o) => !isFinal(o));
+      if (ORDERS) await this.#tend().catch((e) => { if (e?.name === "Crash") throw e; });
+      return this.#s.ops.some((o) => !isFinal(o)) || (ORDERS && !!this.#s.cancelling?.length);
     });
   }
 
@@ -327,21 +464,32 @@ export class Account {
     if (!o) throw new Error("no such operation");
     return o;
   }
-  async #add(make: () => Op): Promise<string> {
+  /** An operation and the one that goes along with it: the user sees them as one. */
+  #pair(id: string): Op[] {
+    const o = this.#op(id), others = isSpend(o) ? (o.pays ?? o.gas ?? []) : (o.after ?? []);
+    return [o, ...[others].flat().map((x) => this.#op(x))];
+  }
+  /** Several operations are recorded together or not at all. Returns the id of one of them, by default of the last. */
+  async #add(make: () => Op | Op[], which = -1): Promise<string> {
     return this.#locked(async () => {
-      const o = make();
-      this.#s.ops.push(o);
+      const list = [make()].flat();
+      this.#s.ops.push(...list);
       await this.#save();
-      return o.id;
+      return list.at(which)!.id;
     });
+  }
+  #newWallet() {
+    const index = Math.max(this.#s.nextWallet, ...this.#s.ledger.wallets.map((w) => w.index + 1));
+    this.#s.nextWallet = index + 1;
+    return index;
   }
   #now = () => (this.#o.now ?? (() => Math.floor(Date.now() / 1000)))();
   #base = () => ({ id: hex(randomBytes(8)), failures: 0, createdAt: this.#now() });
-  #depositOp(o: { kind: DepositOp["kind"]; asset: number; from: string; want: bigint | null; feeBps?: number; walletIndex?: number; burn?: string[] }): DepositOp {
+  #depositOp(o: { kind: DepositOp["kind"]; asset: number; from: string; want: bigint | null; feeBps?: number; walletIndex?: number; burn?: string[]; mint?: string; after?: string[] }): DepositOp {
     return { ...this.#base(), burn: [], ...o, state: "planned", number: randomNoteNumber() };
   }
   #spendOp(o: Pick<SpendOp, "kind" | "asset" | "amount" | "to" | "walletIndex" | "swap" | "ticket">, delay: number): SpendOp {
-    if (o.kind !== "merge" && o.amount < (o.asset === SOL ? MIN_SOL_OUT : 1n)) throw new AccountError("too-small");
+    if (o.kind !== "merge" && !(ORDERS && o.kind === "fee") && o.amount < (o.asset === SOL ? MIN_SOL_OUT : 1n)) throw new AccountError("too-small");
     if (o.kind !== "merge" && this.balance(o.asset).available < o.amount) throw new AccountError("insufficient");
     return {
       ...this.#base(), ...o, state: "waiting", submitted: false, inputs: [], notBefore: delay > 0 ? this.#now() + delay : 0,
@@ -353,7 +501,8 @@ export class Account {
 
   async #sync() {
     // An older version of the site read a part of the events and could not see drops in them: we read everything once more.
-    const again = this.#s.ledger.dropCursor !== this.#s.ledger.cursor;
+    // The same about coins and dark orders.
+    const again = this.#s.ledger.dropCursor !== this.#s.ledger.cursor || (BAGS && this.#s.ledger.coinCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0) || (ORDERS && this.#s.ledger.limitCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0);
     const events = await this.#o.ports.feed.events(again ? 0 : this.#s.ledger.cursor);
     if (!events.length || (again && events.length < this.#s.ledger.cursor)) return;
     let facts: Fact[];
@@ -379,7 +528,7 @@ export class Account {
   /** The only place where an operation is declared complete. */
   #settleFact(f: Fact) {
     for (const o of this.#s.ops) {
-      if (f.type === "deposited" && !isSpend(o) && o.number === f.number) Object.assign(o, { state: "done", amount: f.amount, signature: f.signature, error: undefined });
+      if (f.type === "deposited" && !isSpend(o) && o.number === f.number) Object.assign(o, { state: "done", asset: f.asset, amount: f.amount, signature: f.signature, error: undefined });
       if (!isSpend(o)) continue;
       if (f.type === "landed" && f.change === o.outs[0]) Object.assign(o, { state: o.swap ? "ordered" : "done", nf1: f.nf[0], signature: f.signature, error: undefined });
       if (f.type === "settled" && f.nf1 === o.nf1) Object.assign(o, { state: "done", signature: f.signature, amountOut: f.amountOut });
@@ -391,17 +540,25 @@ export class Account {
   async #fund(o: DepositOp) {
     const { chain } = this.#o.ports;
     if (o.state === "planned") {
-      if (o.failures >= MAX_FAILURES) return;
+      if (o.failures >= MAX_FAILURES || o.after?.some((id) => this.#s.ops.some((x) => x.id === id && !isFinal(x)))) return;
       const fresh = o.walletIndex === undefined ? null : this.walletKey(o.walletIndex);
       if (!fresh && this.#main?.address !== o.from) return;
       const from = new PublicKey(o.from), micro = await chain.priority();
-      if (fresh) await this.#sweepTokens(o, from, fresh, micro);
+      const coin = BAGS && o.mint ? await this.#hide(o, from, micro) : undefined;
+      if (coin === null) return;
+      if (fresh && !coin) await this.#sweepTokens(o, from, fresh, micro);
       const bps = this.#o.depositFeeBps ?? 0;
       // A fresh wallet always pays the regular fee: the tier service must not learn about it.
       const lower = !fresh && o.feeBps !== undefined && o.feeBps < bps;
-      let amount: bigint, fee: bigint;
-      if (o.want === null) {
+      let amount: bigint, fee = 0n;
+      if (coin) amount = coin.amount;
+      else if (o.want === null) {
         const left = (await chain.balance(o.from)) - networkFee(DEPOSIT_UNITS, micro);
+        // The coins are in, and too little SOL is left to go after them.
+        if (o.after && left < MIN_SOL_IN * 2n) {
+          Object.assign(o, { state: "done", amount: 0n, error: undefined });
+          return this.#save();
+        }
         if (left <= 0n) throw new AccountError("nothing-to-return");
         ({ amount, fee } = splitDeposit(left, bps));
       } else {
@@ -411,7 +568,7 @@ export class Account {
       const { partial } = deriveNote(this.#o.key, this.#scope, o.number);
       const ct = encryptNote(this.#cipher, { asset: o.asset, kind: NoteKind.deposit, tag: (o.walletIndex ?? -1) + 1, amount, number: o.number });
       const bh = await chain.blockhash();
-      const tx = transaction(from, bh, [...budgetIxs(DEPOSIT_UNITS, micro), depositIx(this.#o.pool, { from, asset: o.asset, amount, fee, partial, ct, ...(lower && { feeSigner: new PublicKey(await this.#discount().signer()) }) })]);
+      const tx = transaction(from, bh, coin ? [...budgetIxs(HIDE_UNITS, micro), ...coin.ixs(partial, ct)] : [...budgetIxs(DEPOSIT_UNITS, micro), depositIx(this.#o.pool, { from, asset: o.asset, amount, fee, partial, ct, ...(lower && { feeSigner: new PublicKey(await this.#discount().signer()) }) })]);
       if (lower) await this.#cosign(tx);
       // Before the wallet window: the wallet may send the transaction itself, and the tab may close before the answer.
       Object.assign(o, { state: "signing", amount, tx: { lastValidBlockHeight: bh.lastValidBlockHeight }, error: undefined });
@@ -448,6 +605,36 @@ export class Account {
       Object.assign(o, { state: "planned", tx: undefined, error: status === "failed" ? "transaction failed" : undefined });
       await this.#save();
     }
+  }
+  /** What a coin deposit consists of. null: not now, SOL for the fees is on its way. */
+  async #hide(o: DepositOp, from: PublicKey, micro: number) {
+    const { ports: { chain, relay }, pool } = this.#o, mint = new PublicKey(o.mint!);
+    if (o.topup) {
+      const t = this.#s.ops.find((x) => x.id === o.topup);
+      if (t && !isFinal(t)) return null;
+      if (t?.state !== "done") o.topup = undefined;
+    }
+    const [p, record, m] = await chain.accounts([pool.pool, bagAddress(pool, mint), mint].map(String));
+    const rules = bagRules(p!.data), coin = plainCoin(m, mint), added = readBag(record, pool);
+    if (!coin) throw new AccountError("coin");
+    if (!rules.open) throw new AccountError("coins-off");
+    const mine = (await chain.tokenAccounts(o.from)).map((a) => ({ a, d: AccountLayout.decode(a.data) })).filter((x) => x.d.mint.equals(mint) && x.d.owner.equals(from)).sort((x, y) => (x.d.amount < y.d.amount ? 1 : -1))[0];
+    if (!mine?.d.amount) throw new AccountError("nothing-to-return");
+    const rent = async (bytes: number) => BigInt(await chain.rent(bytes)), keep = await rent(0);
+    const need = rules.fee + networkFee(HIDE_UNITS, micro) + keep + (added ? 0n : (await rent(BAG_SPACE[0])) + (await rent(BAG_SPACE[1])));
+    if ((await chain.balance(o.from)) < need) {
+      // The node may not show the top-up yet.
+      if (o.topup) return null;
+      const amount = need + MIN_SOL_IN > TOPUP ? need + MIN_SOL_IN : TOPUP;
+      if (this.balance(SOL).available < amount + ((await relay.info()).fee[SOL] ?? 0n)) throw new AccountError("no-gas");
+      const t = this.#spendOp({ kind: "topup", asset: SOL, amount, to: o.from, walletIndex: o.walletIndex, swap: false }, 0);
+      o.topup = t.id;
+      this.#s.ops.push(t);
+      await this.#save();
+      return null;
+    }
+    const { amount } = mine.d;
+    return { amount, ixs: (partial: Digest, ct: Uint8Array) => [...(added ? [] : [addBagIx(pool, coin, from)]), hideIx(pool, { from, source: mine.a.address, coin, amount, partial, ct })] };
   }
   #discount() {
     const d = this.#o.ports.discount;
@@ -507,7 +694,7 @@ export class Account {
           o.submitted = true;
           await this.#save();
         }
-        await this.#o.ports.relay.submit({ statement: o.statement!, proof, notBefore: o.notBefore, ...(o.statement!.action === Action.exit && o.asset !== SOL && { owner: o.to! }), ...(o.ticket && { ticket: { epoch: o.ticket.epoch, nonce: o.ticket.nonce, mac: o.ticket.mac } }) });
+        await this.#o.ports.relay.submit({ statement: o.statement!, proof, notBefore: o.notBefore, ...(o.statement!.action === Action.exit && o.asset !== SOL && { owner: o.to! }), ...(BAGS && o.gas && this.#gas(o)), ...(o.ticket && { ticket: { epoch: o.ticket.epoch, nonce: o.ticket.nonce, mac: o.ticket.mac } }) });
         o.state = "sent";
         o.error = undefined;
         return this.#save();
@@ -518,7 +705,7 @@ export class Account {
         const s = await this.#o.ports.relay.status(hex(digestBytes(o.statement!.nf1)));
         if (s.state === "unknown") o.state = "proved";
         // The ticket was not accepted: the request did not start, the money is in place. Without a cancel the account would send the same ticket forever.
-        else if (s.state === "rejected" && s.reason.startsWith("ticket")) Object.assign(o, { state: "cancelled", error: s.reason });
+        else if (s.state === "rejected" && (s.reason.startsWith("ticket") || (BAGS && (s.reason === "gas" || (ORDERS && (o.kind === "limit" || o.kind === "fee") && s.reason.startsWith("order")))))) Object.assign(o, { state: "cancelled", error: s.reason });
         else if (s.state === "rejected") Object.assign(o, { state: "waiting", failures: o.failures + 1, error: s.reason });
         else {
           if (s.queue?.ahead === o.queue?.ahead && s.queue?.wait === o.queue?.wait) return;
@@ -535,8 +722,19 @@ export class Account {
   }
   /** Two input notes. If two are not enough we merge the largest ones, this is a normal operation inside the account. */
   async #plan(o: SpendOp) {
+    if (BAGS && o.gas) {
+      const g = this.#op(o.gas) as SpendOp;
+      // Nobody will pay for the coin: it stays in the account.
+      if (!o.submitted && (g.state === "cancelled" || g.state === "superseded")) {
+        o.state = "cancelled";
+        return this.#save();
+      }
+      if (!g.submitted || !g.statement) return;
+    }
     const info = await this.#o.ports.relay.info();
-    const fee = info.fee[o.asset] ?? 0n;
+    if (BAGS && o.kind === "issue" && o.pays && info.take === undefined) throw new AccountError("coins-off");
+    if (ORDERS && o.kind === "fee" && !info.order) throw new AccountError("orders-off");
+    const fee = BAGS && o.gas ? 0n : ORDERS && o.kind === "fee" ? info.order!.fee : BAGS && o.pays ? info.take! : (info.fee[o.asset] ?? 0n);
     const byIndex = (i: number) => this.#s.ledger.notes.find((n) => n.index === i)!;
     if (!o.submitted) {
       const taken = this.#reserved();
@@ -545,6 +743,8 @@ export class Account {
       const need = o.amount + fee;
       const pick = o.kind === "merge" ? free.slice(-2) : selectNotes(free, need);
       if (!pick) {
+        // Hidden merging of coins would cost the relayer and pay it nothing.
+        if (BAGS && o.gas) throw new AccountError("insufficient");
         const others = this.#s.ops.some((x) => x !== o && isSpend(x) && !isFinal(x) && x.asset === o.asset);
         if (free.reduce((a, n) => a + n.amount, 0n) < need) {
           if (!others) throw new AccountError("insufficient");
@@ -579,14 +779,23 @@ export class Account {
       };
       order = { terms, refundCt: enc(NoteKind.refund, o.amount, o.refundNumber), outCt: enc(NoteKind.proceeds, 0n, o.proceedsNumber, 0, SOL) };
     }
+    const limit = ORDERS && o.limit ? makeLimit(this.#o.key, this.#scope, o.limit.parts, o.limit.secret, BigInt(this.#now() + o.limit.life)) : undefined;
     o.plan = {
-      fee, relayer: info.relayer, change, order,
+      fee, relayer: info.relayer, change, order, ...(limit && { limit }),
       dummies: [randomDigest(), randomDigest()],
       ct1: enc(NoteKind.change, change, o.outs[0], (o.walletIndex ?? -1) + 1, o.asset, o.ticket && ticketData(o.ticket.id)),
       ct2: enc(NoteKind.change, 0n, o.outs[1]),
     };
     o.state = "planned";
     return this.#save();
+  }
+  #gas(o: SpendOp) {
+    return { mint: base58.encode(this.#coin(o.asset).mint), gas: hex(digestBytes((this.#op(o.gas!) as SpendOp).statement!.nf1)), ...(ORDERS && o.limit && { targets: limitTargets(this.#o.key, this.#scope, o.limit.secret) }) };
+  }
+  #coin(asset: number) {
+    const c = this.#s.ledger.coins?.[asset];
+    if (!c) throw new Error("unknown coin");
+    return c;
   }
   #secrets(n: OwnNote) {
     if (!n.drop) return this.#o.key.noteSecrets(this.#scope, n.number);
@@ -603,15 +812,15 @@ export class Account {
     const inputs = [real[0]!, real[1] ?? fakes[0]!] as [WitnessInput, WitnessInput];
     const outs = o.outs.map((n) => deriveNote(key, this.#scope, n).partial);
     const w: Witness = { asset: o.asset, inputs, outputs: [{ partial: outs[0]!, amount: p.change }, { partial: outs[1]!, amount: 0n }] };
-    const action = o.kind === "merge" ? Action.transfer : o.swap ? Action.order : Action.exit;
-    const recipient = action !== Action.exit ? new Uint8Array(32) : (o.asset === SOL ? new PublicKey(o.to!) : getAssociatedTokenAddressSync(mintOf(pool, o.asset), new PublicKey(o.to!), true)).toBytes();
+    const action = o.kind === "merge" || (ORDERS && o.kind === "fee") ? Action.transfer : ORDERS && o.limit ? Action.limit : o.swap ? Action.order : Action.exit;
+    const recipient = action !== Action.exit ? new Uint8Array(32) : (o.asset === SOL ? new PublicKey(o.to!) : BAGS && o.asset >= FIRST_WIDE ? coinAccount(this.#coin(o.asset), new PublicKey(o.to!)) : getAssociatedTokenAddressSync(mintOf(pool, o.asset), new PublicKey(o.to!), true)).toBytes();
     const statement: Statement = {
       program: pool.programId.toBytes(), pool: this.#scope.pool, cluster: this.#scope.cluster, params: ports.prover.params, action,
       asset: o.asset, amount: o.amount, fee: p.fee, recipient, relayer: new PublicKey(p.relayer).toBytes(),
       rootSeq: this.#s.ledger.rootSeq, root: this.#tree.root,
       nf1: nullifier(inputs[0].sk, inputs[0].index), nf2: nullifier(inputs[1].sk, inputs[1].index),
       cm1: commitment(outs[0]!, o.asset, p.change), cm2: commitment(outs[1]!, o.asset, 0n),
-      ct1: p.ct1, ct2: p.ct2, ...(p.order && { order: p.order }),
+      ct1: p.ct1, ct2: p.ct2, ...(p.order && { order: p.order }), ...(ORDERS && p.limit && { limit: p.limit }),
     };
     const proof = await ports.prover.prove(w, statement);
     Object.assign(o, { statement, state: "proved", error: undefined });

@@ -29,6 +29,6 @@ id -u zqash >/dev/null 2>&1 || useradd --uid 1000 --shell /usr/sbin/nologin --no
 cd /opt && install -d -m 755 zqash && cd zqash
 install -d -m 755 etc data services panel web
 install -d -m 711 keys
-install -d -o 1000 -g 1000 -m 700 keys/relayer keys/filler keys/background keys/tickets keys/tiers keys/admin data/relay data/background data/tiers data/admin
+install -d -o 1000 -g 1000 -m 700 keys/relayer keys/filler keys/background keys/tickets keys/tiers keys/admin data/relay data/orders data/background data/tiers data/admin
 install -d -o 1000 -g 1000 -m 755 data/feed data/settings data/status
 echo "server is ready"

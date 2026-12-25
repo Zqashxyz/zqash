@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { encode } from "../../packages/account/src/index.ts";
+import { gunzipSync } from "node:zlib";
+import { decode, encode, type SeenEvent } from "../../packages/account/src/index.ts";
 import { PoolState, readTx, type RpcTx } from "../src/events.ts";
 
 const { program, pool, txs } = JSON.parse(readFileSync(new URL("./data/txs.json", import.meta.url), "utf8")) as { program: string; pool: string; txs: RpcTx[] };
@@ -42,4 +43,16 @@ test("a foreign program prints a fake event: we do not trust it", () => {
   t.meta.logMessages = [`Program ${evil} invoke [1]`, line, `Program ${program} invoke [2]`, line, `Program ${program} success`, line, `Program ${evil} success`];
   assert.equal(read([t]).length, 1);
   assert.equal(read([{ ...txs[0]!, meta: { ...txs[0]!.meta, err: { InstructionError: [0, "x"] } } }]).length, 0);
+});
+test("coins and dark orders on a mainnet fork (scripts/bags-fork.ts --orders): every kind of event, and the same without the log", () => {
+  const f = decode<{ program: string; pool: string; before: SeenEvent[]; txs: RpcTx[] }>(gunzipSync(readFileSync(new URL("./data/orders-txs.gz", import.meta.url))));
+  const run = (list: RpcTx[]) => {
+    const state = new PoolState(f.program);
+    for (const e of f.before) state.apply(e.event);
+    return { e: list.flatMap((t) => readTx(t, f.program, f.pool, state)), open: state.limits.size };
+  };
+  const whole = run(f.txs), kinds = new Set(whole.e.map((x) => x.event.type + ("cancelled" in x.event ? x.event.cancelled : "action" in x.event ? x.event.action : "")));
+  for (const k of ["deposit", "transact1", "transact3", "sold", "closedtrue", "closedfalse"]) assert.ok(kinds.has(k), k);
+  assert.equal(whole.open, 0, "every order has ended");
+  assert.deepEqual(run(f.txs.map(cut)), whole);
 });

@@ -21,7 +21,9 @@ export const Seal = () => (
   </svg></div>
 );
 interface SvgBox { x?: number; y?: number; width?: number; height?: number }
-export const Coin = ({ id, c = "coin", ...box }: { id: number; c?: string } & SvgBox) => id === 1
+export const Coin = ({ id, c = "coin", ...box }: { id: number; c?: string } & SvgBox) => __BAGS__ && id > 255
+  ? <svg className={c} {...box} viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#1B1A1A" /><text x="20" y="27" textAnchor="middle" fontSize="20" fontWeight="600" fill="#FFC931">{asset(id).symbol.slice(0, 1).toUpperCase()}</text></svg>
+  : id === 1
   ? <svg className={c} {...box} viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="20" fill="#1B1A1A" /><g transform="translate(10.6 12.6) scale(.0473)" fill="#fff"><path d="M64.6 237.9c2.4-2.4 5.7-3.8 9.2-3.8h317.4c5.8 0 8.7 7 4.6 11.1l-62.7 62.7c-2.4 2.4-5.7 3.8-9.2 3.8H6.5c-5.8 0-8.7-7-4.6-11.1l62.7-62.7zM64.6 3.8C67.1 1.4 70.4 0 73.8 0h317.4c5.8 0 8.7 7 4.6 11.1l-62.7 62.7c-2.4 2.4-5.7 3.8-9.2 3.8H6.5c-5.8 0-8.7-7-4.6-11.1L64.6 3.8zM333.1 120.1c-2.4-2.4-5.7-3.8-9.2-3.8H6.5c-5.8 0-8.7 7-4.6 11.1l62.7 62.7c2.4 2.4 5.7 3.8 9.2 3.8h317.4c5.8 0 8.7-7 4.6-11.1l-62.7-62.7z" /></g></svg>
   : <svg className={c} {...box} viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#F4B728" /><path fill="#fff" d="M15.096 19.846h6.297v3.35h-3.875c.064.958.097 1.847.161 2.804h-3.261v-2.77h-3.876c0-1.093-.129-2.187.065-3.213.097-.547.678-1.026 1.033-1.504a462.137 462.137 0 013.714-4.581c.485-.582.969-1.129 1.518-1.778h-6.04v-3.35h3.586V6h3.132v2.735h3.908c0 1.128.129 2.222-.065 3.248-.097.547-.678 1.026-1.065 1.504a462.138 462.138 0 01-3.714 4.581 37.083 37.083 0 01-1.518 1.778z" /></svg>;
 
@@ -122,10 +124,10 @@ export function Amount({ id, text, set, chips, max, error, hint, fee }: { id: nu
     </div>
   );
 }
-export const Timing = ({ now, set }: { now: boolean; set(b: boolean): void }) => (
+export const Timing = ({ now, set, later = ["In a few minutes", "Random time, harder to match with your deposit"] }: { now: boolean; set(b: boolean): void; later?: [string, string] }) => (
   <div className="in pick" role="group" aria-label="When"><Rnd n={now ? "zap" : "clock"} style={{ background: "var(--soft)" }} />
-    <span><b>{now ? "Now" : "In a few minutes"}</b><small>{now ? "About 15 seconds" : "Random time, harder to match with your deposit"}</small></span>
-    <button type="button" className="pill" onClick={() => set(!now)} aria-label={`Change to ${now ? "In a few minutes" : "Now"}`} data-test="timing">Change</button>
+    <span><b>{now ? "Now" : later[0]}</b><small>{now ? "About 15 seconds" : later[1]}</small></span>
+    <button type="button" className="pill" onClick={() => set(!now)} aria-label={`Change to ${now ? later[0] : "Now"}`} data-test="timing">Change</button>
   </div>
 );
 export const amountError = (v: bigint | null, id: number, min: bigint, max: bigint | undefined, over: string) =>

@@ -37,7 +37,10 @@ export class RelayDb {
       CREATE TABLE IF NOT EXISTS jobs (
         nf1 TEXT PRIMARY KEY, nf2 TEXT NOT NULL, state TEXT NOT NULL, reason TEXT, not_before INTEGER NOT NULL, attempt INTEGER NOT NULL DEFAULT 0,
         job BLOB, tx BLOB, tx_signature TEXT, tx_last INTEGER, expires INTEGER) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS credits (gas TEXT PRIMARY KEY, used TEXT, expires INTEGER NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS strikes (nf TEXT PRIMARY KEY, n INTEGER NOT NULL, expires INTEGER NOT NULL) WITHOUT ROWID;`);
+    // Which issue pays for this request (coins only). A table from an earlier version does not have it.
+    if (!this.#db.prepare("SELECT 1 FROM pragma_table_info('jobs') WHERE name = 'gas'").get()) this.#db.exec("ALTER TABLE jobs ADD COLUMN gas TEXT");
   }
   #row = (r: any): Row => ({
     nf1: r.nf1, nf2: r.nf2, state: r.state, reason: r.reason, notBefore: r.not_before, attempt: r.attempt,
@@ -50,8 +53,8 @@ export class RelayDb {
   state(nf1: string) {
     return this.#db.prepare("SELECT state, reason FROM jobs WHERE nf1 = ?").get(nf1) as { state: JobState; reason: string | null } | undefined;
   }
-  active(): { nf1: string; state: JobState; notBefore: number }[] {
-    return this.#db.prepare("SELECT nf1, state, not_before AS notBefore FROM jobs WHERE state IN ('queued','uploading','sent') ORDER BY not_before, nf1").all() as any;
+  active(): { nf1: string; state: JobState; notBefore: number; gas: string | null }[] {
+    return this.#db.prepare("SELECT nf1, state, not_before AS notBefore, gas FROM jobs WHERE state IN ('queued','uploading','sent') ORDER BY not_before, nf1").all() as any;
   }
   /** The same note is already taken by another request. */
   conflict(nf1: string, nf2: string): boolean {
@@ -59,7 +62,19 @@ export class RelayDb {
   }
   put(nf1: string, nf2: string, job: Job, notBefore: number) {
     const attempt = Number((this.#db.prepare("SELECT attempt FROM jobs WHERE nf1 = ?").get(nf1) as any)?.attempt ?? 0);
-    this.#db.prepare("INSERT OR REPLACE INTO jobs (nf1, nf2, state, not_before, attempt, job) VALUES (?, ?, 'queued', ?, ?, ?)").run(nf1, nf2, notBefore, attempt, encode(job));
+    this.#db.prepare("INSERT OR REPLACE INTO jobs (nf1, nf2, state, not_before, attempt, job, gas) VALUES (?, ?, 'queued', ?, ?, ?, ?)").run(nf1, nf2, notBefore, attempt, encode(job), job.gas ?? null);
+  }
+  /** An issue with the larger fee: it pays for one coin. Kept for a month: the coin may be sent later. */
+  credit(gas: string, now: number) {
+    this.#db.prepare("INSERT OR IGNORE INTO credits (gas, expires) VALUES (?, ?)").run(gas, keepUntil(now, 24 * 30));
+  }
+  /** undefined: nobody paid. null: paid and not used yet. Otherwise nf1 of the coin request it went for. */
+  creditOf(gas: string): string | null | undefined {
+    return (this.#db.prepare("SELECT used FROM credits WHERE gas = ?").get(gas) as { used: string | null } | undefined)?.used;
+  }
+  /** false: somebody was faster. */
+  useCredit(gas: string, nf1: string, was: string | null): boolean {
+    return this.#db.prepare("UPDATE credits SET used = ? WHERE gas = ? AND used IS ?").run(nf1, gas, was).changes === 1;
   }
   hurry(nf1: string, notBefore: number) {
     this.#db.prepare("UPDATE jobs SET not_before = min(not_before, ?) WHERE nf1 = ? AND state = 'queued'").run(notBefore, nf1);
@@ -71,7 +86,7 @@ export class RelayDb {
     this.#db.prepare("UPDATE jobs SET state = 'sent', tx = ?, tx_signature = ?, tx_last = ? WHERE nf1 = ?").run(t.raw, t.signature, t.last, nf1);
   }
   finish(nf1: string, state: "done" | "rejected", reason: string | null, now: number) {
-    this.#db.prepare("UPDATE jobs SET state = ?, reason = ?, nf2 = '', not_before = 0, job = NULL, tx = NULL, tx_signature = NULL, tx_last = NULL, expires = ? WHERE nf1 = ?").run(state, reason, keepUntil(now, 24), nf1);
+    this.#db.prepare("UPDATE jobs SET state = ?, reason = ?, nf2 = '', not_before = 0, gas = NULL, job = NULL, tx = NULL, tx_signature = NULL, tx_last = NULL, expires = ? WHERE nf1 = ?").run(state, reason, keepUntil(now, 24), nf1);
   }
   /** How many times this note has already cost us fees for nothing. */
   strikes(nfs: string[]): number {
@@ -83,6 +98,7 @@ export class RelayDb {
   purge(now: number) {
     this.#db.prepare("DELETE FROM jobs WHERE expires < ?").run(now);
     this.#db.prepare("DELETE FROM strikes WHERE expires < ?").run(now);
+    this.#db.prepare("DELETE FROM credits WHERE expires < ?").run(now);
   }
   close() {
     this.#db.close();

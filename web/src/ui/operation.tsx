@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { client, sendNow } from "../client.ts";
 import { solscan } from "../config.ts";
-import { money, short } from "../lib/money.ts";
+import { format, money, short } from "../lib/money.ts";
 import type { Go } from "../lib/nav.ts";
 import { problemText } from "../lib/problems.ts";
 import { isFinal } from "../lib/stats.ts";
@@ -33,13 +33,15 @@ const Pool = () => <img src="/icon-yellow-rounded.svg" width="62" height="62" al
 const Path = ({ from, to, id }: { from: ReactNode; to: ReactNode; id: number }) => <Stage><div className="path"><span className="nd">{from}</span><Coin id={id} c="coin mv" /><span className="nd">{to}</span></div></Stage>;
 const Mine = ({ main, s }: { main: MainWallet | null; s: number }) => (main?.icon ? <Logo src={main.icon} s={s} /> : <Icon n="wallet" />);
 
+/** Coins that go back together with the SOL. */
+const Coins = ({ op }: { op: OpView }) => <div className="rows">{op.coins!.map((c) => <Row key={c.mint} k={__BAGS__ ? (c.done ? "Hidden" : "Hiding") : ""} v={<V>{c.amount ? `${format(c.amount, c, 2)} ${c.symbol}` : c.symbol}</V>} />)}</div>;
 /** The part of the random delay that is left. The whole one runs from the moment the request was made. */
 function Ring({ op }: { op: OpView }) {
   const left = Math.max(0, op.notBefore - useNow()), all = Math.max(1, op.notBefore - op.createdAt), on = Math.min(40, Math.max(1, Math.round((left / all) * 40)));
   return <Stage><div className="ring">{Array.from({ length: 40 }, (_, i) => <i key={i} className={i < on ? "" : "p"} style={{ transform: `rotate(${i * 9}deg)` }} />)}<p role="timer"><span className="big">{leftText(left)}</span></p></div></Stage>;
 }
 function Steps({ op }: { op: OpView }) {
-  const list = op.kind === "deposit" ? ["Your wallet", "Solana"] : op.kind === "return" ? ["Collect", "Solana"] : op.asset === 2 && op.kind === "issue" ? ["Proof", "Wait", "Solana", "Swap"] : ["Proof", "Wait", "Solana"];
+  const list = op.kind === "deposit" ? ["Your wallet", "Solana"] : op.kind === "return" ? ["Collect", "Solana"] : __ORDERS__ && op.kind === "limit" ? ["Proof", "Send", "Solana"] : op.asset === 2 && op.kind === "issue" ? ["Proof", "Wait", "Solana", "Swap"] : ["Proof", "Wait", "Solana"];
   // "asking": the proof is ready, the relayer has not confirmed the request yet, so nothing is on Solana.
   const at = ({ adding: 1, asking: 1, scheduled: 1, sending: 2, swapping: 3 } as Partial<Record<Step, number>>)[op.step] ?? 0;
   return <ol className="steps3">{list.map((x, i) => <li key={x} className={i < at ? "ok" : i === at ? "on" : ""} aria-current={i === at ? "step" : undefined}>{x}</li>)}</ol>;
@@ -53,6 +55,9 @@ export function Operation({ op, v, main, signing, sign, go }: Props) {
   }, [op.step, op.id]);
   const toAccount = <Action kind="s" run={go.close}>Back to account</Action>, all = { id: key, back: go.close, size: op.problem ? "lg" : "md" } as const;
 
+  if (__ORDERS__ && op.kind === "limit" && isFinal(op)) return op.step === "done"
+    ? <Panel {...all} title="Your order is in" foot={toAccount}><Stage><Seal /></Stage><p className="big" data-test="order-placed"><V>{amount}</V></p><p className="txt">You can close this tab. When the price comes, it sells and the SOL lands in your hidden balance.</p></Panel>
+    : <Panel {...all} title="Not placed" foot={toAccount}><Tile n="x" /><p className="txt">The order wasn’t placed. The coin is still in your hidden balance.</p></Panel>;
   if (op.step === "cancelled") return <Panel {...all} title="Cancelled" foot={toAccount}><Tile n="x" /><p className="txt">Nothing was sent. Your balance is the same.</p></Panel>;
   if (op.step === "refunded") return (
     <Panel {...all} title="Your ZEC is back" foot={<><Action kind="y" run={() => go.panel({ at: "issue" })}>Try again</Action>{toAccount}</>}>
@@ -62,7 +67,7 @@ export function Operation({ op, v, main, signing, sign, go }: Props) {
   );
   if (op.step === "done") {
     // Its place is the window over the page (Reveal), this card stays behind it.
-    if (op.kind === "issue") return <Panel {...all} title="Your wallet is ready"><Stage c="y"><Seal /></Stage><p className="big"><V>{money(op.amountOut ?? op.amount, 1)}</V></p></Panel>;
+    if (op.kind === "issue") return <Panel {...all} title="Your wallet is ready"><Stage c="y"><Seal /></Stage><p className="big"><V>{op.gas ? amount : money(op.amountOut ?? op.amount, 1)}</V></p></Panel>;
     if (op.kind === "withdraw") return (
       <Panel {...all} title="Done" foot={<>{op.signature && <Out className="btn k" href={solscan("tx", op.signature)}>Open on Solscan</Out>}{toAccount}</>}>
         <Stage><Seal /></Stage><p className="big" data-test="op-amount"><V>{amount}</V></p><p className="txt">Sent to {short(op.to!)}</p>
@@ -70,7 +75,8 @@ export function Operation({ op, v, main, signing, sign, go }: Props) {
     );
     return (
       <Panel {...all} size="lg" title={op.kind === "return" ? "Back in your account" : "Added to your account"} foot={<><Action kind="y" run={() => go.panel({ at: "issue" })} data-test="next-issue">Get a fresh wallet</Action>{toAccount}</>}>
-        <Stage><Seal /></Stage><p className="big" data-test="op-amount"><V>{"+" + amount}</V></p>
+        <Stage><Seal /></Stage>{(op.amount > 0n || !op.coins) && <p className="big" data-test="op-amount"><V>{"+" + amount}</V></p>}
+        {__BAGS__ && op.coins && <Coins op={op} />}
         <div className="rows"><Row k="Balance" v={<V>{money(v.balance[op.asset]!.total, op.asset)}</V>} /></div><p><Hidden /></p>
       </Panel>
     );
@@ -102,7 +108,7 @@ export function Operation({ op, v, main, signing, sign, go }: Props) {
     : op.step === "checking" ? <Tile n="search" />
     : op.kind === "deposit" ? <Path from={<Mine main={main} s={62} />} to={<Pool />} id={op.asset} />
     : op.kind === "return" ? <Path from={<Icon n="wallet" />} to={<Pool />} id={1} />
-    : <Path from={<Pool />} to={<Icon n={op.kind === "issue" ? "wallet" : "arrow-up-from-line"} />} id={op.asset} />;
+    : <Path from={<Pool />} to={<Icon n={op.kind === "issue" ? "wallet" : __ORDERS__ && op.kind === "limit" ? "clock" : "arrow-up-from-line"} />} id={op.asset} />;
   return (
     <Panel {...all} title={title} foot={<>
       {op.problem && <Action kind="y" run={() => client.retry(op.id)}>Try again</Action>}
@@ -111,6 +117,7 @@ export function Operation({ op, v, main, signing, sign, go }: Props) {
     </>}>
       {stage}<Steps op={op} />
       <p className="big"><V>{op.kind === "return" && !op.amount ? "Everything" : amount}</V></p>
+      {__BAGS__ && op.coins && <Coins op={op} />}
       {op.kind === "return" && <p className="txt">Collecting everything from the wallet</p>}
       {op.step === "sending" && op.queue && op.queue.ahead > 0 && !op.problem && <p className="note" role="status" data-test="queue">{op.queue.ahead === 1 ? "1 request goes" : `${op.queue.ahead} requests go`} before yours, about {op.queue.wait < 90 ? `${op.queue.wait} sec` : `${Math.ceil(op.queue.wait / 60)} min`}. Until it is sent, the money stays in your hidden balance.</p>}
       {op.problem ? <p className="error" role="alert">{problemText(op.problem)}</p> : <p className="hint">{op.step === "asking" ? "Keep this tab open until it goes through. If you close it, the app finishes when you come back." : "You can close this tab and come back. It picks up where it stopped."}</p>}
@@ -148,14 +155,14 @@ export function Reveal({ w, op, home, open }: { w: WalletView | undefined; op: O
     }, 35);
     return () => clearInterval(i);
   }, [me, all]);
-  const done = !!me && checked >= all, amount = money(op.amountOut ?? op.amount, 1), cells = Math.min(24, all || 12);
+  const done = !!me && checked >= all, amount = op.gas ? money(op.amount, op.asset, 2) : money(op.amountOut ?? op.amount, 1), cells = Math.min(24, all || 12), gas = op.gas ? ` and ${money(op.gas, 1)}` : "";
   const verdict = t?.found ? "Your main wallet is in this history." : <>Your main wallet: <b>not found</b></>;
   return (
     <div className="veil" role="dialog" aria-modal="true" aria-labelledby="h-r"><section className="rev" data-test="reveal">
-      <div className="rv-l"><h1 id="h-r" tabIndex={-1}>Your wallet is ready</h1><p className="sum0">{amount}</p><p className="ad">{short(op.to!)}<Copy text={op.to!} /></p><Cat /></div>
+      <div className="rv-l"><h1 id="h-r" tabIndex={-1}>Your wallet is ready</h1><p className="sum0">{amount}</p>{gas && <p className="ad">{gas.slice(1)}</p>}<p className="ad">{short(op.to!)}<Copy text={op.to!} /></p><Cat /></div>
       <div className="hunt">
         <div className="hh"><b>History of {short(op.to!)}</b><span>{t ? `${t.transactions} ${t.transactions === 1 ? "transaction" : "transactions"}` : ""}</span></div>
-        <div className="hr0"><span className="rnd"><Icon n="arrow-down-to-line" /></span><span><b>{!t ? "Loading history" : op.asset !== 1 ? "Zqash swap" : t.fromPool ? "Zqash pool" : "Unknown"}</b><small>Sender</small></span><span className="r">+{amount}</span></div>
+        <div className="hr0"><span className="rnd"><Icon n="arrow-down-to-line" /></span><span><b>{!t ? "Loading history" : op.asset !== 1 && !op.gas ? "Zqash swap" : t.fromPool ? "Zqash pool" : "Unknown"}</b><small>Sender</small></span><span className="r">+{amount}</span></div>
         <div className="sbox"><Icon n="search" c="s" /><span>{typed ? me.slice(0, typed) : "Your main wallet"}</span></div>
         <div className="chk" aria-hidden="true">{Array.from({ length: cells }, (_, i) => <i key={i} className={all && i < Math.round((checked / all) * cells) ? "on" : ""} />)}</div>
         <p>{checked ? `${checked} of ${all} addresses checked` : "Every address in this history"}</p>

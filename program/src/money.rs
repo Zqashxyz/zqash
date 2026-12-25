@@ -37,6 +37,7 @@ pub fn vault_balance(asset: u8, vault: &AccountView) -> Result<u64, ProgramError
     }
 }
 /// The vault holds no less than the pool owes. Checked after every operation.
+#[inline(never)]
 pub fn check_solvent(p: &mut Pool, asset: u8, vault: &AccountView) -> ProgramResult {
     let have = vault_balance(asset, vault)?;
     let a = p.asset(asset)?;
@@ -109,7 +110,7 @@ pub fn deposit(id: &Address, acc: &mut [AccountView], mut d: Data) -> ProgramRes
     // Exactly as much arrived as is written into the note and the fee.
     ensure(vault_balance(asset, vault)?.checked_sub(before) == Some(gross), E_ACCOUNTING)?;
 
-    let cm = commitment(&partial, asset, amount);
+    let cm = commitment(&partial, asset as u32, amount);
     let p = pool_mut(pool, id)?;
     check_solvent(p, asset, vault)?;
     let mut t = tree_mut(tree, id, p)?;
@@ -172,7 +173,7 @@ pub fn settle_order(id: &Address, acc: &mut [AccountView], d: Data) -> ProgramRe
     let a = p.asset(SOL)?;
     a.total = a.total.checked_add(n.amount).filter(|t| *t <= a.cap).ok_or(err(E_CAP))?;
     check_solvent(p, SOL, sol_vault)?;
-    let cm = commitment(&canonical(&n.partial)?, SOL, n.amount);
+    let cm = commitment(&canonical(&n.partial)?, SOL as u32, n.amount);
     let at = tree_mut(tree, id, p)?.insert(&cm, &[0; 8])?;
     ev.u8(order::OUT_NOTE).u64(n.amount).u64(at.index).u64(at.seq).digest(&at.root).digest(&cm).emit();
     Ok(())
@@ -192,7 +193,7 @@ pub fn refund_order(id: &Address, acc: &mut [AccountView], mut d: Data) -> Progr
     let a = p.asset(asset)?;
     a.total = a.total.checked_add(n.amount).ok_or(err(E_ACCOUNTING))?;
     check_solvent(p, asset, vault)?;
-    let cm = commitment(&canonical(&n.partial)?, asset, n.amount);
+    let cm = commitment(&canonical(&n.partial)?, asset as u32, n.amount);
     let at = tree_mut(tree, id, p)?.insert(&cm, &[0; 8])?;
     Event::new(EV_REFUNDED, pool_key.as_array())
         .bytes(&nf)

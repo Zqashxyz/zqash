@@ -3,6 +3,9 @@ import { createRoot } from "react-dom/client";
 import { askToPersist } from "../../packages/account/src/browser.ts";
 import { AppError, client, finishNow, getView, subscribe } from "./client.ts";
 import type { Problem, View } from "./protocol.ts";
+import { Take } from "./bags/ui.tsx";
+import { Order } from "./orders/ui.tsx";
+import { ordersOn } from "./orders/types.ts";
 import { DROPS, FLAG } from "./drops/types.ts";
 import type { Go, Nav } from "./lib/nav.ts";
 import { isEmpty, isLoading, liveOps } from "./lib/stats.ts";
@@ -116,7 +119,7 @@ function App() {
     document.title = !inside ? "Zqash. Quantum Zcash for Solana. Trade anywhere." : `${ready ? "Your wallet is ready" : TITLES[nav.page]} · Zqash`;
   });
   // A new card or a new step before the account: keyboard and screen readers start from its title.
-  const spot = panel && (panel.at === "op" ? panel.id : panel.at === "confirm" ? panel.index : panel.at);
+  const spot = panel && (panel.at === "op" ? panel.id : panel.at === "confirm" ? panel.index : panel.at === "take" || panel.at === "order" ? panel.at + panel.asset : panel.at);
   useEffect(() => { if (spot !== undefined && !ready) document.getElementById("h-p")?.focus({ preventScroll: true }); }, [spot]);
   useEffect(() => { if (!inside) document.querySelector<HTMLElement>("#start h1[tabindex]")?.focus({ preventScroll: true }); }, [inside, nav.start, v?.backedUp]);
   useEffect(() => {
@@ -189,7 +192,17 @@ function Inside({ v, main: { current: main, ...state }, nav, panel, phone, go, c
       case "add": return add(go.close);
       case "withdraw": return <Withdraw v={v} max={max} back={go.close} onStart={go.op} />;
       case "pick": return <PickBack v={v} back={go.close} go={go} />;
-      case "confirm": if (wallet) return <SendBack key={wallet.index} w={wallet} paused={!!t?.paused} back={go.close} onStart={go.op} />; break;
+      case "confirm": if (wallet) return <SendBack key={wallet.index} v={v} w={wallet} paused={!!t?.paused} back={go.close} onStart={go.op} />; break;
+      case "take": {
+        const b = __BAGS__ && v.bags?.find((x) => x.asset === panel.asset);
+        if (__BAGS__ && b) return <Take key={b.asset} v={v} b={b} main={main} back={go.close} go={go} onStart={go.op} />;
+        break;
+      }
+      case "order": {
+        const b = __ORDERS__ && ordersOn(v) && v.bags?.find((x) => x.asset === panel.asset);
+        if (__ORDERS__ && b) return <Order key={b.asset} v={v} b={b} back={go.close} go={go} onStart={go.op} />;
+        break;
+      }
       case "connect": return <Panel id="connect" title="Connect your wallet" back={() => history.back()}><p className="txt">Use the Solana wallet you add funds from.</p><WalletList state={{ current: main, ...state }} done={() => history.back()} /></Panel>;
     }
     if (!panel && page === "tiers") return <Suspense><Buy t={t!} main={main} onConnect={go.connect} /></Suspense>;

@@ -199,7 +199,7 @@ pub struct Output {
 }
 #[derive(Clone, Debug)]
 pub struct Witness {
-    pub asset: u8,
+    pub asset: u32,
     pub inputs: [Input; 2],
     pub outputs: [Output; 2],
 }
@@ -231,7 +231,7 @@ impl Cells {
             index: [0, 1].map(|k| w.inputs[k].index),
             path: [0, 1].map(|k| w.inputs[k].path),
             enabled: [0, 1].map(|k| w.inputs[k].amount != 0),
-            asset: w.asset as u32,
+            asset: w.asset,
             total: note::limbs(total),
         }
     }

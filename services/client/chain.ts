@@ -1,13 +1,9 @@
 import { PublicKey } from "@solana/web3.js";
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from "@solana/spl-token";
-import { base64, unbase64, type Chain, type TokenAccount } from "../../packages/account/src/index.ts";
+import { base64, unbase64, type Chain, type RawAccount, type TokenAccount } from "../../packages/account/src/index.ts";
 import { RpcError, RpcRefused, type Rpc } from "./rpc.ts";
 
-export interface RawAccount {
-  owner: string;
-  lamports: bigint;
-  data: Uint8Array;
-}
+export type { RawAccount };
 const parse = (a: any): RawAccount | null => a && { owner: a.owner, lamports: BigInt(a.lamports), data: unbase64(a.data[0]) };
 
 /** The network as the account sees it: straight to a public node, past our servers. */

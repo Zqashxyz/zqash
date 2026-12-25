@@ -2,6 +2,7 @@ import { xchacha20poly1305 } from "@noble/ciphers/chacha.js";
 import { concat, randomBytes, u64le, utf8, view, type Digest } from "./bytes.ts";
 import { compress } from "./poseidon2.ts";
 import type { AccountKey, Scope } from "./keys.ts";
+import { BAGS } from "./wide.ts";
 
 /** Asset numbers of the pool (SPEC.md, section 2). */
 export const SOL = 1;
@@ -41,6 +42,8 @@ export function encryptNote(key: Uint8Array, n: NotePlain): Uint8Array {
   p.set(u64le(n.amount), 8);
   p.set(u64le(n.number), 16);
   if (n.data) p.set(n.data.subarray(0, 8), 24);
+  // A coin number does not fit into the byte: 0 there, and the number in the free place.
+  if (BAGS && n.asset > 255) (p[1] = 0), v.setUint32(24, n.asset, true);
   const nonce = randomBytes(24);
   return concat(nonce, xchacha20poly1305(key, nonce, AAD).encrypt(p));
 }
@@ -55,7 +58,9 @@ export function decryptNote(key: Uint8Array, ct: Uint8Array): NotePlain | null {
   }
   if (p[0] !== 1) return null;
   const v = view(p), data = p.slice(24);
-  return { asset: p[1]!, kind: p[2]!, tag: v.getUint32(4, true), amount: v.getBigUint64(8, true), number: v.getBigUint64(16, true), ...(data.some(Boolean) && { data }) };
+  const wide = BAGS && !p[1] ? v.getUint32(24, true) : 0;
+  if (wide) data.fill(0);
+  return { asset: wide || p[1]!, kind: p[2]!, tag: v.getUint32(4, true), amount: v.getBigUint64(8, true), number: v.getBigUint64(16, true), ...(data.some(Boolean) && { data }) };
 }
 
 /** Everything needed about the note with this number. */

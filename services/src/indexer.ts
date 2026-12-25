@@ -27,6 +27,9 @@ export class Indexer {
     this.#o = { size: 256, commitment: "finalized", ...o };
     this.#state = new PoolState(o.pool.program);
   }
+  get coins() {
+    return this.#state.coins;
+  }
   get count() {
     return this.#events.length;
   }
@@ -39,6 +42,7 @@ export class Indexer {
     if (existsSync(path)) {
       const i = JSON.parse(readFileSync(path, "utf8")) as FeedIndex;
       if (i.pool !== pool.pool || i.genesis !== pool.genesis || i.size !== size) throw new Error("the folder has data of another pool: use an empty one");
+      for (const [mint, decimals, t22] of i.coins ?? []) this.#state.addCoin({ mint: base58.decode(mint), decimals, t22: t22 === 1 });
       for (let n = 0; n * size < i.count; n++) this.#events.push(...decodeChunk(readFileSync(join(dir, chunkName(n)))).slice(0, i.count - n * size));
       if (this.#events.length !== i.count) throw new Error("the data is damaged: erase the folder, it is rebuilt from the network");
       for (const e of this.#events) {
@@ -52,7 +56,7 @@ export class Indexer {
     const { dir, size, pool } = this.#o;
     for (let n = Math.floor(from / size); n * size < this.#events.length; n++) writeAtomic(join(dir, chunkName(n)), encodeChunk(this.#events.slice(n * size, (n + 1) * size)));
     fault("indexer:chunk-written");
-    const i: FeedIndex = { v: 1, program: pool.program, pool: pool.pool, genesis: pool.genesis, count: this.#events.length, size, rootSeq: String(this.#state.rootSeq), root: base58.encode(digestBytes(this.#state.tree.root)) };
+    const i: FeedIndex = { v: 1, program: pool.program, pool: pool.pool, genesis: pool.genesis, count: this.#events.length, size, rootSeq: String(this.#state.rootSeq), root: base58.encode(digestBytes(this.#state.tree.root)), ...(this.#state.coins.length && { coins: this.#state.coins.map((c): [string, number, 0 | 1] => [base58.encode(c.mint), c.decimals, c.t22 ? 1 : 0]) }) };
     writeAtomic(join(dir, "index.json"), JSON.stringify(i));
   }
   /** Pool signatures newer than the last accepted one, from old to new. */

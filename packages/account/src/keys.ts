@@ -1,3 +1,4 @@
+import { ORDERS } from "./wide.ts";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { scrypt } from "@noble/hashes/scrypt.js";
@@ -24,6 +25,7 @@ export interface FreshWallet {
 }
 
 /** The account key: 32 random bytes. Everything else is derived from it, it never leaves. */
+export let cancelSecret: (k: AccountKey, s: Scope, n: bigint) => Uint8Array;
 export class AccountKey {
   readonly #key: Uint8Array;
   constructor(key: Uint8Array) {
@@ -49,6 +51,10 @@ export class AccountKey {
   dropKeys = (s: Scope) => ({ sk: this.#field("drop/sk", s, 0n), cipher: this.#derive("drop/cipher", 32, s.cluster, s.pool) });
   /** Ticket secrets (tickets.ts): the same on any device with this key. */
   ticketSecret = (s: Scope, purpose: "nonce" | "blind", id: string, length: number) => this.#derive("ticket/" + purpose, length, s.cluster, s.pool, utf8(id));
+  /** Cancels an order (limits.ts). It becomes public when it is used, and it is good for that order only. */
+  static {
+    if (ORDERS) cancelSecret = (k, s, n) => k.#derive("limit/cancel", 32, s.cluster, s.pool, u64le(n));
+  }
   storageKey = (s: Scope) => this.#derive("storage", 32, s.cluster, s.pool);
   /** Record name in the local storage. The key cannot be learned from it. */
   storageName = (s: Scope) => hex(this.#derive("storage/name", 16, s.cluster, s.pool));

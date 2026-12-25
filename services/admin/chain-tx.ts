@@ -2,13 +2,14 @@
 // The key of this wallet is not on the server: we build the transaction here, the admin signs it in the browser.
 import { PublicKey, SystemProgram, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { TOKEN_PROGRAM_ID, createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { SOL, concat, u64le, vaultAddress, type PoolConfig } from "../../packages/account/src/index.ts";
+import { SOL, concat, configureBagsIx, u64le, vaultAddress, type PoolConfig } from "../../packages/account/src/index.ts";
 import type { PoolView } from "./pool-view.ts";
 import { SettingsError } from "./settings.ts";
 
 export type PoolChange =
   | { kind: "configure"; paused: boolean; feeBps: number; feeSigner: string }
   | { kind: "limits"; asset: number; cap: string; minDeposit: string }
+  | { kind: "bags"; open: boolean; fee: number; orders?: boolean }
   | { kind: "collect"; asset: number };
 const need = (ok: unknown, why: string) => {
   if (!ok) throw new SettingsError(why);
@@ -25,6 +26,15 @@ export function poolChangeTx(c: PoolConfig, p: PoolView, x: PoolChange, bh: { bl
     need(typeof x.paused === "boolean" && Number.isInteger(x.feeBps) && x.feeBps >= 0 && x.feeBps <= 100, "fee: 0 to 100 bps");
     t.add(ix([k(c.pool, true), k(admin, false, true)], concat(Uint8Array.of(2, Number(x.paused), x.feeBps & 255, x.feeBps >> 8), new PublicKey(x.feeSigner).toBytes(), new PublicKey(p.treasury).toBytes())));
     return { tx: t, text: `Deposits ${x.paused ? "paused" : "open"}, deposit fee ${x.feeBps / 100}%` };
+  }
+  if (x.kind === "bags") {
+    need(typeof x.open === "boolean" && Number.isInteger(x.fee) && x.fee >= 0 && x.fee <= 10_000_000, "fee: 0 to 0.01 SOL");
+    // Anyone can fill the tree for free otherwise.
+    need(!x.open || x.fee >= 100_000, "fee: at least 0.0001 SOL while coins are taken in");
+    need(x.orders === undefined || typeof x.orders === "boolean", "orders");
+    const orders = x.orders ?? p.bags.orders;
+    t.add(configureBagsIx(c, admin, x.open, x.fee, orders));
+    return { tx: t, text: `Coins ${x.open ? "are taken in" : "are not taken in"}, fee ${x.fee / 1e9} SOL${orders ? ", new orders are taken" : ""}` };
   }
   const a = p.assets.find((y) => y.asset === x.asset);
   need(a, "asset");

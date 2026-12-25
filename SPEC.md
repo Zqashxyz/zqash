@@ -205,7 +205,7 @@ Rules:
 - The admin cannot take the money of notes: CollectFees takes only `fees`.
 - Initialize: the pool address contains `creator`, a foreign address cannot be taken. The client keeps the address of the production pool as a constant.
 - The buffer rent deposit and the order rent go back to whoever paid them. The rent of two nullifiers stays forever, the relayer pays it.
-- Tokens are SPL Token only (not Token-2022).
+- The main list of assets is SPL Token only. Other coins, Token-2022 too: section 13.
 
 ## 9. Events
 
@@ -260,3 +260,92 @@ A deposit does not ask who owns the note, so the program has no part in this sec
 - `ct` is the usual note (section 4) under `cipher_d`, kind 5, the same `number`.
 - The account tries `cipher_d` on deposits it cannot open with its own key, takes the amount from the event and compares the commitment. Several drops share `sk_d`; the spent mark depends on the place in the tree, so they do not burn each other.
 - The sender knows `owner_d`, `rho` and the place. Spending and the spent mark need `sk_d`: the sender cannot spend and cannot see when the note is spent.
+
+## 13. Bags: any plain coin
+
+The circuit, the tree and old notes do not change. The number of a coin in a note is one field element, and was one before.
+
+**Numbers.** 1..255 are the main list in Pool. A coin added here gets the next number from 256 up (u32, at most 2^30 coins). Pool keeps `bags u32` at byte 240, `bag_fee u32` (lamports, at most 0.01 SOL) at 244 and `bags_open u8` at 248. These bytes are 0 in a pool created earlier: closed until the admin opens it.
+
+**Accounts.** Bag `["bag", pool, mint]`, 96 bytes: `"ZQBAG_01", pool, mint, total u64, number u32, bump, vault_bump, decimals, program` (0 SPL Token, 1 Token-2022), 8 reserved. Vault `["bag_vault", bag]`: a token account of 165 bytes, its authority is the pool. Every coin has its own vault and its own `total`: a problem with one coin does not reach the money of another.
+
+**What coin is taken.** Checked when a coin is added and at every deposit, never at an exit:
+
+- the owner of the mint is SPL Token or Token-2022, it is not wrapped SOL and not in the main list;
+- it is initialized, there is no mint authority and no freeze authority;
+- Token-2022: only the extensions 18..=23 (MetadataPointer, TokenMetadata, GroupPointer, TokenGroup, GroupMemberPointer, TokenGroupMember). Transfer fee, transfer hook, permanent delegate, pausable, confidential transfers and anything unknown are refused.
+
+A deposit is accepted only if the vault has received exactly the amount in the note.
+
+| No. | Instruction | Accounts | Data after the number |
+|---|---|---|---|
+| 15 | ConfigureBags | `pool, admin s` | `open u8, fee u32` |
+| 16 | AddBag, anyone | `pool, bag, vault, mint, payer s, system, token` | `decimals u8` |
+| 17 | BagDeposit | `pool, tree, depositor s, bag, vault, source, mint, sol_vault, system, token` | `amount u64, partial, ct` |
+| 18 | BagTransact | `pool, tree, buffer, relayer s, nullifier1, nullifier2, system, bag, vault, mint, token, recipient, [fee_token]` | `set u8, action u8 = 1, number u32, bump1, bump2, amount u64, fee u64, root_seq u64, nf1, nf2, cm1, cm2, ct1, ct2` |
+
+The fee of BagDeposit is flat, in SOL, on top of the coin and goes to `fees` of SOL. The pause and `bags_open` stop 16 and 17. Nothing stops 18.
+
+**Context.** For numbers from 256 up the context hash has the tag `zqash/transact/v2` and the number as u32le. Below 256 it is `v1` with one byte, as before: a statement of one form cannot be read as the other.
+
+**Note.** In the encrypted note byte 1 (asset) is 0 and bytes 24..28 hold the number, u32le.
+
+| No. | Event | Fields after the header |
+|---|---|---|
+| 5 | BagAdded | `pool, number u32, decimals u8, program u8, mint` |
+| 6 | BagDeposit | as Deposit, with `number u32` instead of `asset u8`; `fee` is in lamports |
+| 7 | BagTransact | as Transact, with `number u32` instead of `asset u8` |
+
+**Taking a coin out.** Two spends. The first is an ordinary exit of SOL to the new wallet: 0.01 SOL for selling, and a fee for the relayer that covers both. The second is BagTransact to the associated token account of the same wallet with fee 0. The relayer sends the second only after the first is on chain, and one payment is good for one coin. If the second fails for good, the coin stays in the account and the wallet has the SOL.
+
+**Limits, said plainly.**
+
+- The coin, the amount and the wallet are public at the entrance and at the exit, as with SOL. What is hidden is which entrance an exit belongs to. If one person hid the coin, there is nothing to hide among: the app says so, and shows how many different wallets of others hid it.
+- Coins are not merged automatically: one exit takes at most two notes.
+- Names and prices come in one file for everybody. The name of a coin is written by its maker, so the address is always shown.
+
+## 14. Dark orders: a hidden coin is sold at the target of its owner
+
+The owner sets targets and closes the tab. The filler sells when the market gives at least the target, and the SOL becomes a note of the owner. Only coins from section 13 can be sold, only for SOL.
+
+**What the program holds.** An order `["bag_order", nf1]`, 392 bytes: `"ZQLIMIT1", pool, bag, nf1, rent_payer, refund_partial, cancel hash, deadline i64, left u64, filler_lamports u64, number u32, state u8, taken u8, count u8, pad, 4 x (amount u64, target hash)`. The coins stay in the vault of the coin and in its `total`: an order is a claim, like a note. There is no token account per order. The relayer pays the rent of the record and gets it back when the order ends.
+
+**Terms** (`ext`, 329 bytes, bound by the proof as action 3): `count u8, deadline i64, refund_partial, cancel hash, 4 x (amount u64, target hash), sealed (96)`.
+
+- 1 to 4 parts, their sum is the public amount of the proof. The deadline is at most 7 days and 10 minutes away.
+- `target hash = SHA-256("zqash/target/v1" | min_out u64le | partial)`. `partial` is the partial commitment of the proceeds note, secret and random until the sale: the price cannot be guessed from the hash.
+- `cancel hash = SHA-256("zqash/cancel/v1" | secret)`, `secret = derive("limit/cancel", 32, cluster, pool, number)`.
+- `sealed` is XChaCha20-Poly1305 under the note cipher key of the account, AAD `"zqash/limit/v1"`: the note number, the targets, the worth at placing. The key file alone brings the order back. The return note has number `n`, the note of part `i` has `n + 1 + i`.
+
+| No. | Instruction | Accounts | Data after the number |
+|---|---|---|---|
+| 19 | OpenOrder | `pool, tree, buffer, relayer s, nullifier1, nullifier2, system, bag, order` | `set u8, number u32, bump1, bump2, bump, amount u64, root_seq u64, nf1, nf2, cm1, cm2, ct1, ct2, ext` |
+| 20 | TakePart | `order, filler s, bag, vault, filler_token, mint, pool, instructions, token` | `part u8` |
+| 21 | SettlePart | `order, filler s, rent_payer, sol_vault, system, pool, tree` | `min_out u64, partial, mode u8, value u64` |
+| 22 | CloseOrder, anyone | `order, bag, rent_payer, pool, tree` | nothing after the deadline, or `secret` |
+
+ConfigureBags (15): bit 0 of `open` lets coins in, bit 1 lets new orders in. The switch and the pause stop 19 only.
+
+**Never below the target.** 20 works only if 21 of the same order and the same filler follows in the same transaction. 21 checks `min_out` and the note against the hash and refuses a smaller payment, so the coins and the payment move together or not at all. The filler can sell late or never. It cannot sell cheaper, take the coins or change who is paid.
+
+A sale is a transaction v1: a route of the pump.fun curve has too many accounts for 1232 bytes.
+
+**The end.** Sold in full, or 22: with the secret at any time, by anyone after the deadline. The unsold rest is one note of the owner. A cancel and a sale of the same part cannot both happen: whichever lands first wins, the other fails.
+
+**The SOL limit of the pool** counts proceeds too. If they do not fit, 21 fails and the order waits.
+
+| No. | Event | Fields after the header |
+|---|---|---|
+| 8 | OrderOpened | `pool, index u64, seq u64, root, number u32, amount u64, nf1, nf2, cm1, cm2, ct1, ct2, ext` |
+| 9 | PartSold | `pool, nf1, part u8, amount_in u64, amount_out u64, min_out u64, index u64, seq u64, root, cm` |
+| 10 | OrderClosed | `pool, nf1, cancelled u8, number u32, amount u64, index u64, seq u64, root, cm` |
+
+**Who pays.** Placing an order costs a flat fee in SOL, paid by a hidden transfer sent just before it. It covers both proofs, the rent of the record while it is open, and the return. The gas of a sale comes from what the market gives above the target.
+
+**Against small orders.** Every order costs the fee. A part asks for at least 0.02 SOL. The number of open orders is limited. The price of a coin is asked once for all its orders, quotes have a limit per minute and go to the order that waited longest.
+
+**Limits, said plainly.**
+
+- The coin, the amount, the parts and the deadline are public at once. A target is public when its part is sold. The owner is not, but if one person hid the coin, there is nobody else it could be.
+- The filler knows the targets: it has to. They are not written to logs.
+- The program does not know the market price. It holds the lower bound, the moment is chosen by the filler. A short spike can be missed. For the same reason there is no stop loss.

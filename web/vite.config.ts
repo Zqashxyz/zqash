@@ -41,7 +41,7 @@ const privyWindow = {
 export default defineConfig(({ mode }) => ({
   plugins: [react(), mode === "production" && privyWindow, mode === "states" && states, { name: "social", transformIndexHtml: (h: string) => h.replace("<!--x-->", social) }],
   resolve: { dedupe, alias },
-  define: { global: "globalThis", __DROPS__: JSON.stringify(process.env.VITE_DROPS === "1") },
+  define: { global: "globalThis", __DROPS__: JSON.stringify(process.env.VITE_DROPS === "1"), __BAGS__: JSON.stringify(process.env.VITE_BAGS === "1"), __ORDERS__: JSON.stringify(process.env.VITE_BAGS === "1" && process.env.VITE_ORDERS === "1") },
   build: {
     target: "es2023",
     sourcemap: false,

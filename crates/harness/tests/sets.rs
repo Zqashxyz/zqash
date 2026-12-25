@@ -37,7 +37,7 @@ fn env(build: &str) -> Env {
     Env { l, user, relayer, p, zec, user_zec, relayer_zec }
 }
 impl Env {
-    fn put(&mut self, asset: u8, amount: u64) -> Note {
+    fn put(&mut self, asset: u32, amount: u64) -> Note {
         let source = (asset == ZEC).then_some(self.user_zec);
         self.p.deposit(&mut self.l, &self.user, source, asset, amount).expect("deposit").0
     }

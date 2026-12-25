@@ -1,5 +1,5 @@
 // Pool settings that only the admin wallet can change. For emergencies: pause stops new deposits, withdrawals always work.
-//   node scripts/pool-admin.ts <rpc> <pool.json> <admin key> status | pause | open | collect | limits <asset> <cap> <min deposit>, smallest units
+//   node scripts/pool-admin.ts <rpc> <pool.json> <admin key> status | pause | open | collect | limits <asset> <cap> <min deposit> | bags on|off <fee> | orders on|off, smallest units
 import { poolChangeTx, type PoolChange } from "../admin/chain-tx.ts";
 import { poolHealth } from "../admin/pool-view.ts";
 import { poolConfig } from "../client/index.ts";
@@ -16,6 +16,8 @@ const run = async (x: PoolChange) => {
 };
 if (cmd === "pause" || cmd === "open") await run({ kind: "configure", paused: cmd === "pause", feeBps: was.feeBps, feeSigner: was.feeSigner });
 else if (cmd === "limits") await run({ kind: "limits", asset: Number(rest[0]), cap: rest[1]!, minDeposit: rest[2]! });
+else if (cmd === "bags" && (rest[0] === "on" || rest[0] === "off")) await run({ kind: "bags", open: rest[0] === "on", fee: Number(rest[1] ?? was.bags.fee) });
+else if (cmd === "orders" && (rest[0] === "on" || rest[0] === "off")) await run({ kind: "bags", open: was.bags.open, fee: was.bags.fee, orders: rest[0] === "on" });
 else if (cmd === "collect") for (const a of was.assets) { if (a.fees > 0n) await run({ kind: "collect", asset: a.asset }); }
 else if (cmd !== "status") throw new Error("see the top of the file");
 show(await poolHealth(chain, c));

@@ -37,19 +37,66 @@ fn check_proof(set: u8, proof: &[u32], publics: &[u32; NUM_PUBLIC]) -> ProgramRe
     r.map_err(|e| err(e as u32))
 }
 
+/// What a proof is about. Common to all instructions that spend notes.
+pub struct Spent<'a> {
+    pub set: u8,
+    pub action: u8,
+    pub asset: u32,
+    pub amount: u64,
+    pub fee: u64,
+    pub recipient: &'a [u8; 32],
+    pub nf: [&'a [u8; 32]; 2],
+    pub bumps: [u8; 2],
+    pub cm: [&'a Digest; 2],
+    pub cts: &'a [u8],
+    pub ext: &'a [u8],
+}
+/// Verifies the proof and takes both nullifiers. After it the notes are spent, the caller adds the outputs and pays.
+#[inline(never)]
+#[allow(clippy::too_many_arguments)]
+pub fn consume(id: &Address, pool: &Address, cluster: &[u8; 32], root: &Digest, buffer: &AccountView, relayer: &AccountView, nul: [&mut AccountView; 2], s: &Spent) -> ProgramResult {
+    ensure(s.nf[0] != s.nf[1], E_SAME_NULLIFIER)?;
+    // Non-canonical bytes would give a second address for the same nullifier.
+    let (n1, n2) = (canonical(s.nf[0])?, canonical(s.nf[1])?);
+    let total = s.amount.checked_add(s.fee).ok_or(err(E_AMOUNT))?;
+    check_buffer(buffer, id, relayer)?;
+    ensure(!nul[0].owned_by(id) && !nul[1].owned_by(id), E_SPENT)?;
+    let context = Context {
+        program: id.as_array(),
+        pool: pool.as_array(),
+        cluster,
+        params: s.set,
+        action: s.action,
+        asset: s.asset,
+        amount: s.amount,
+        fee: s.fee,
+        recipient: s.recipient,
+        relayer: relayer.address().as_array(),
+        cts: s.cts,
+        ext: s.ext,
+    }
+    .hash::<Sbf>();
+    let publics = note::publics([&n1, &n2], root, s.cm, s.asset, total, &context);
+    {
+        // SAFETY: read only, there are no other references to the buffer data.
+        let b = unsafe { buffer.borrow_unchecked() };
+        check_proof(s.set, proof_words(b)?, &publics)?;
+    }
+    let [a, b] = nul;
+    spend(relayer, a, id, pool, s.nf[0], s.bumps[0])?;
+    spend(relayer, b, id, pool, s.nf[1], s.bumps[1])
+}
+
 /// Order of accounts and data: SPEC.md, section 8.
 pub fn transact(id: &Address, acc: &mut [AccountView], mut d: Data) -> ProgramResult {
     let [pool, tree, buffer, relayer, nul1, nul2, _system, rest @ ..] = acc else { return Err(ProgramError::NotEnoughAccountKeys) };
     let (set, action, asset, bump1, bump2) = (d.u8()?, d.u8()?, d.u8()?, d.u8()?, d.u8()?);
     let (amount, fee, seq) = (d.u64()?, d.u64()?, d.u64()?);
     let (nf1, nf2) = (d.key()?, d.key()?);
-    // Non-canonical bytes would give a second address for the same nullifier.
-    let (n1, n2) = (canonical(nf1)?, canonical(nf2)?);
     let (cm1, cm2) = (canonical(d.take(32)?)?, canonical(d.take(32)?)?);
     let cts = d.take(2 * CT_LEN)?;
     let (order_bumps, ext) = if action == ORDER { ([d.u8()?, d.u8()?], d.take(EXT_LEN)?) } else { ([0; 2], &[][..]) };
     d.end()?;
-    ensure(nf1 != nf2, E_SAME_NULLIFIER)?;
     let total = amount.checked_add(fee).ok_or(err(E_AMOUNT))?;
     let pool_key = *pool.address();
 
@@ -107,35 +154,10 @@ pub fn transact(id: &Address, acc: &mut [AccountView], mut d: Data) -> ProgramRe
         };
         (key, bump, mint, root, cluster)
     };
-    check_buffer(buffer, id, relayer)?;
-    ensure(!nul1.owned_by(id) && !nul2.owned_by(id), E_SPENT)?;
 
-    // ---- Proof
-    let context = Context {
-        program: id.as_array(),
-        pool: pool_key.as_array(),
-        cluster: &cluster,
-        params: set,
-        action,
-        asset,
-        amount,
-        fee,
-        recipient: &recipient,
-        relayer: relayer.address().as_array(),
-        cts,
-        ext,
-    }
-    .hash::<Sbf>();
-    let publics = note::publics([&n1, &n2], &root, [&cm1, &cm2], asset, total, &context);
-    {
-        // SAFETY: read only, there are no other references to the buffer data.
-        let b = unsafe { buffer.borrow_unchecked() };
-        check_proof(set, proof_words(b)?, &publics)?;
-    }
-
-    // ---- Notes
-    spend(relayer, nul1, id, &pool_key, nf1, bump1)?;
-    spend(relayer, nul2, id, &pool_key, nf2, bump2)?;
+    // ---- Proof and notes
+    let s = Spent { set, action, asset: asset as u32, amount, fee, recipient: &recipient, nf: [nf1, nf2], bumps: [bump1, bump2], cm: [&cm1, &cm2], cts, ext };
+    consume(id, &pool_key, &cluster, &root, buffer, relayer, [nul1, nul2], &s)?;
     let at = {
         let p = pool_mut(pool, id)?;
         if total > 0 {
@@ -144,7 +166,7 @@ pub fn transact(id: &Address, acc: &mut [AccountView], mut d: Data) -> ProgramRe
         }
         tree_mut(tree, id, p)?.insert(&cm1, &cm2)?
     };
-    emit(&pool_key, &at, action, asset, amount, fee, &recipient, [&n1, &n2], [&cm1, &cm2], cts, ext);
+    emit(&pool_key, &at, action, asset, amount, fee, &recipient, [nf1, nf2], [&cm1, &cm2], cts, ext);
 
     // ---- Money
     if let Some(vault) = vault {
@@ -175,7 +197,7 @@ pub fn transact(id: &Address, acc: &mut [AccountView], mut d: Data) -> ProgramRe
 
 #[inline(never)]
 #[allow(clippy::too_many_arguments)]
-fn emit(pool: &Address, at: &Placed, action: u8, asset: u8, amount: u64, fee: u64, recipient: &[u8; 32], nf: [&Digest; 2], cm: [&Digest; 2], cts: &[u8], ext: &[u8]) {
+fn emit(pool: &Address, at: &Placed, action: u8, asset: u8, amount: u64, fee: u64, recipient: &[u8; 32], nf: [&[u8; 32]; 2], cm: [&Digest; 2], cts: &[u8], ext: &[u8]) {
     Event::new(EV_TRANSACT, pool.as_array())
         .u64(at.index)
         .u64(at.seq)
@@ -185,8 +207,8 @@ fn emit(pool: &Address, at: &Placed, action: u8, asset: u8, amount: u64, fee: u6
         .u64(amount)
         .u64(fee)
         .bytes(recipient)
-        .digest(nf[0])
-        .digest(nf[1])
+        .bytes(nf[0])
+        .bytes(nf[1])
         .digest(cm[0])
         .digest(cm[1])
         .bytes(cts)
