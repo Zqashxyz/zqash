@@ -308,25 +308,36 @@ for (size of sizes.split(",")) {
   assert.ok(await p.locator(".sg-st li").nth(1).evaluate((e) => e.inert), "the second step waits for the first");
   await p.reload();
   await see("Lose this key, lose the account.");
-  await tap("add-password");
-  await q("new-password").fill("a password");
-  await snap("save-password");
-  const [dl] = await Promise.all([p.waitForEvent("download"), tap("save-key")]);
-  await dl.saveAs(join(dir, size + ".json"));
-  await see("Save again");
-  await snap("save-2");
+  // A wallet on the page of a phone means the app of this wallet: no files there (test/save-key.mjs goes through every such browser).
+  const pass = phone() ? "" : "a password";
+  if (phone()) {
+    await tap("copy-account-key");
+    writeFileSync(join(dir, size + ".json"), await q("key-shown").inputValue());
+    await snap("save-2");
+  } else {
+    await tap("add-password");
+    await q("new-password").fill(pass);
+    await snap("save-password");
+    const [dl] = await Promise.all([p.waitForEvent("download"), tap("save-key")]);
+    await dl.saveAs(join(dir, size + ".json"));
+    await see("Save again");
+    await snap("save-2");
+  }
   await q("key-input").setInputFiles(foreign);
   await see("This file belongs to another account. Pick the one you just saved.");
   await snap("save-2-wrong");
-  await tap("key-paste");
+  if (phone()) await p.getByRole("button", { name: "Remove the file" }).click();
+  else await tap("key-paste");
   await q("key-text").fill(mine.toString());
   await tap("key-submit");
   await see("This file belongs to another account.");
   await snap("save-2-paste");
   await q("key-input").setInputFiles(join(dir, size + ".json"));
-  await see("This file has a password.");
-  await q("key-password").fill("a password");
-  await tap("key-submit");
+  if (pass) {
+    await see("This file has a password.");
+    await q("key-password").fill(pass);
+    await tap("key-submit");
+  }
   await see("Your private account is ready");
   await snap("ready");
   await tap("ready-next");
@@ -335,8 +346,7 @@ for (size of sizes.split(",")) {
   // the saved file opens it in a clean browser
   await fresh([]);
   await q("key-input").setInputFiles(join(dir, size + ".json"));
-  await q("key-password").fill("a password");
-  await tap("key-submit");
+  if (pass) (await q("key-password").fill(pass), await tap("key-submit"));
   await opened();
   done.push("new account and its saved key");
   const bad = [...new Set(lines)];

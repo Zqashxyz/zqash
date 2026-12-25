@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { client, forgetNow } from "../client.ts";
 import { config, solscan } from "../config.ts";
 import { money } from "../lib/money.ts";
+import { saveFile } from "../lib/keyfile.ts";
 import type { Go } from "../lib/nav.ts";
 import { liveOps, returning, waiting, worth } from "../lib/stats.ts";
 import { forgetWallet } from "../lib/wallet.ts";
@@ -92,21 +93,22 @@ export function History({ v, go }: { v: View; go: Go }) {
   );
 }
 
-export async function saveFile(password?: string) {
-  const url = await client.keyFile(password), a = document.createElement("a");
-  a.href = url;
-  a.download = "zqash-account-key.json";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 export function Key({ sure, ask }: { sure: boolean; ask(sure: boolean): void }) {
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useState(false), [shown, setShown] = useState("");
+  async function save() {
+    const r = await saveFile();
+    if (r === "no") setShown(await client.keyText());
+    if (r !== "sent") return;
+    setSaved(true);
+    setTimeout(() => setSaved(false), 5000);
+  }
   const opens: [IconName, string, string][] = [["wallet", "Your balance", "In SOL and ZEC"], ["wallet-cards", "Every fresh wallet", "Their keys come from this one"], ["history", "Your history", "Read from the pool on this device"]];
   return (
     <div className="two kp">
       <section className="card keyc en" aria-labelledby="h-k"><h1 id="h-k">Account key</h1><Art f="key" c="key" />
         <p className="lead">Lose this key, lose the account.</p><p className="txt">Keep a copy somewhere safe. Anyone who has it can spend your balance.</p>
-        <div className="push"><Action run={async () => { await saveFile(); setSaved(true); setTimeout(() => setSaved(false), 3000); }} data-test="save-again"><Icon n={saved ? "check" : "download"} c="s" />{saved ? "Key file saved" : "Save key file"}</Action></div>
+        {shown && <><label className="field">Account key<input readOnly value={shown} onFocus={(e) => e.target.select()} data-test="key-shown" /></label><Copy text={shown} label="Copy the key" /></>}
+        <div className="push"><Action run={save} data-test="save-again"><Icon n="download" c="s" />{saved ? "Check that the file is there" : "Save key file"}</Action></div>
       </section>
       <div className="colm">
         <section className="card keyc grow en" style={n(1)}><h2>One key opens everything</h2>

@@ -24,7 +24,7 @@ const impl: Record<string, (...a: any[]) => unknown> = {
   confirmBackup: () => { throw new AppError("wrong-key"); },
   restore: (_, password) => { throw new AppError(password ? "wrong-password" : s.key!); },
   create: () => never,
-  keyFile: () => URL.createObjectURL(new Blob(["{}"])),
+  keyFile: () => new Blob(["{}"]),
   walletSecret: () => "test-key-not-real-test-key-not-real-test-key",
   drops: () => {
     const now = Math.floor(Date.now() / 1000), sig = "2F1U5XX2aTAP3Bq4ishGDhGwXZoGxhvvvNgoQBnfCfmb4EaGGWuTz8ZidQ9m9uDf16bAKZGiktCkwapxMHHrtcv", on = s.drops === "on";

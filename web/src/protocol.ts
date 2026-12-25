@@ -100,9 +100,9 @@ export interface Inspect {
 export interface Commands extends TermsCommands, DropsCommands, BagsCommands, OrdersCommands {
   boot(): { hasKey: boolean };
   create(): void;
-  /** A link to the key file. The contents are not given to the page. */
-  keyFile(password?: string): string;
-  /** A fallback for wallet browsers that cannot download a file. */
+  /** The key file. The page hands it to the browser or to the share sheet and does not read it. */
+  keyFile(password?: string): Blob;
+  /** For browsers inside wallet apps that cannot save a file. */
   keyText(): string;
   confirmBackup(source: File | string, password?: string): void;
   restore(source: File | string, password?: string): void;

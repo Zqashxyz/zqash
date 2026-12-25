@@ -14,6 +14,7 @@ Static files only: the app has no server of its own. `index.html` is the app, Ho
 ## Where the key lives
 
 - The account key is created and used in a worker. The page hands over and accepts the key file without reading it. The key reaches the page only through the Copy the key and Copy private key buttons.
+- Saving the file is in `src/lib/keyfile.ts`. The browser inside a wallet app does not save files, some open the file in place of the app. There the file goes to the share sheet of the phone, and without one the key is shown to copy. A press is never taken for a saved key: the account can take money only after the copy was checked.
 - Workers have their own CSP: the relayer and the Solana node, nowhere else. The page has another one: besides our site it can reach only Privy.
 - This protects against an accidental leak into sign-in, events and logs. It does not protect against foreign code on the page itself: that code can ask the worker for the same things the interface asks for.
 - Screens do not get into the page address.
@@ -48,6 +49,7 @@ node test/site.mjs <chrome> <user key> 390 <screenshots> [address]   # the full 
 node test/zec.mjs <chrome> <user key> <screenshots> [address]        # the same with ZEC, sign-out from the device
 VITE_LOGIN=privy VITE_PRIVY_APP_ID=<id> npm run build
 node test/login.mjs <chrome> <user key> <screenshots> [sizes] [live]                     # every way through the sign-in page, live: on app.zqash.xyz
+node test/save-key.mjs <chrome> <screenshots> [sizes] [live]                              # saving the key in usual browsers and inside wallet apps, no money
 node test/new-account.mjs <chrome> <wallet key> <1440|390> <screenshots>                  # mainnet, real money: new account, deposit, withdrawal on app.zqash.xyz
 node test/privy.mjs <chrome> <user key> <second key> <1440|390> <screenshots>            # sign-in for real, nothing is moved
 node test/privy-money.mjs <chrome> <wallet key> <account key file> <1440|390> <screenshots> [cut]   # mainnet, real money

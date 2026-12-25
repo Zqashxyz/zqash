@@ -17,6 +17,7 @@ import { History, Key, Wallets } from "./ui/pages.tsx";
 import { Panel, say, usePhone } from "./ui/parts.tsx";
 import { AccountCard, Header, Perch, Rail, Skeleton, Tabs } from "./ui/shell.tsx";
 import { Blocked, Boot, Enter, Frame, More, Ready, SaveKey, WalletList } from "./ui/start.tsx";
+import { Crash } from "./ui/crash.tsx";
 import "./app.css";
 import "./start.css";
 
@@ -229,4 +230,4 @@ function Over({ children }: { children: ReactNode }) {
   return <div id="over" className={children ? "" : "bye"} inert={!children}>{children || last}</div>;
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<Crash><App /></Crash>);

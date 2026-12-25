@@ -206,7 +206,7 @@ const commands: Impl = {
       if (!have) await vault.save(k);
       await open(k, false);
     }),
-  keyFile: async (password) => URL.createObjectURL(new Blob([exportKeyFile(need().k, password || undefined)], { type: "application/json" })),
+  keyFile: async (password) => new Blob([exportKeyFile(need().k, password || undefined)], { type: "application/json" }),
   keyText: async () => need().k.toString(),
   async confirmBackup(source, password) {
     await need().a.confirmBackup(await readKey(source), password);

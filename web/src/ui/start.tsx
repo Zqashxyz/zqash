@@ -2,12 +2,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AppError, client } from "../client.ts";
 import { config } from "../config.ts";
+import { inApp, saveFile, way } from "../lib/keyfile.ts";
 import { short } from "../lib/money.ts";
 import { errorText } from "../lib/problems.ts";
 import { BUTTONS, choices, enter, type Choice, type Entered, type MainWallet, type WalletState } from "../lib/wallet.ts";
 import { watchPointer } from "./eyes.ts";
 import type { IconName } from "./icons.ts";
-import { saveFile } from "./pages.tsx";
 import { Action, Cat, Icon, Logo, Out, Spinner, XMark } from "./parts.tsx";
 
 const Say = ({ children, id }: { children: string; id?: string }) => (children ? <p className="sg-err" role="alert" id={id}>{children}</p> : null);
@@ -184,24 +184,38 @@ function KeyField({ run, kind, go, pick, folded = false }: { run(source: File | 
     </form></div>
   );
 }
+/** Nobody tells the page whether the file was really saved, so a press is not a copy yet: the second step checks it, and only then the account can take money. */
 export function SaveKey() {
-  const [saved, setSaved] = useState(false), [ask, setAsk] = useState(false), [password, setPassword] = useState(""), [shown, setShown] = useState(""), a = useRun();
-  const done = () => { setSaved(true); setAsk(false); };
-  const save = () => { if (!a.busy) void a.run(async () => { await saveFile(password || undefined); done(); }); };
-  // The browser may keep the clipboard closed: then the key is shown to copy by hand.
-  const copy = () => void a.run(async () => { const key = await client.keyText(); await navigator.clipboard.writeText(key).catch(() => setShown(key)); done(); });
+  const [tried, setTried] = useState<"" | "file" | "key">(""), [ask, setAsk] = useState(false), [password, setPassword] = useState(""), [shown, setShown] = useState(""), [copied, setCopied] = useState(false), [how, setHow] = useState(way), a = useRun(), only = how === "copy";
+  const save = () => { if (!a.busy) void a.run(async () => {
+    const r = await saveFile(password || undefined);
+    if (r === "sent") (setTried("file"), setAsk(false));
+    // No file here: the key itself is the way.
+    if (r === "no") (setHow("copy"), setAsk(false), await reveal());
+  }); };
+  async function reveal() {
+    const key = shown || (await client.keyText()), ok = await Promise.resolve().then(() => navigator.clipboard.writeText(key)).then(() => true, () => false);
+    // The clipboard may be closed, and inside an app it may say yes and do nothing: then the key is there to copy by hand.
+    if (!ok || inApp()) setShown(key);
+    setCopied(ok);
+    setTried("key");
+  }
+  const copy = () => void a.run(reveal);
   return (
     <>
-      <h1 tabIndex={-1}>Save your account key</h1><p className="sg-lead">Lose this key, lose the account.</p><p className="sg-sub">This file opens your account and every wallet it gives you, on any device. Nobody can reset it.</p>
+      <h1 tabIndex={-1}>Save your account key</h1><p className="sg-lead">Lose this key, lose the account.</p><p className="sg-sub">{only ? "This key" : "This file"} opens your account and every wallet it gives you, on any device. Nobody can reset it.</p>
       <ol className="sg-st">
-        <li className={saved ? "ok" : ""}><h2><i>{saved ? <Icon n="check" /> : 1}</i>Save the file</h2>
-          {ask && !saved && <form className="sg-f sg-npw" onSubmit={(e) => { e.preventDefault(); save(); }}><input type="text" hidden readOnly autoComplete="username" value="Zqash account key" /><div className="sg-lb"><label htmlFor="npw">Password for this file</label></div><input className="sg-i" id="npw" type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} data-test="new-password" /><p className="sg-hint">You'll need both the file and the password.</p></form>}
-          <button type="button" className={`sg-b ${saved ? "" : "y"}`} aria-busy={a.busy || undefined} onClick={save} data-test="save-key">{saved ? "Save again" : "Save key file"}</button>
+        <li><h2><i>1</i>{only ? "Save the key" : "Save the file"}</h2>
+          {how === "share" && !tried && <p className="sg-hint">Tap the button, then choose Save to Files.</p>}
+          {ask && <form className="sg-f sg-npw" onSubmit={(e) => { e.preventDefault(); save(); }}><input type="text" hidden readOnly autoComplete="username" value="Zqash account key" /><div className="sg-lb"><label htmlFor="npw">Password for this file</label></div><input className="sg-i" id="npw" type="password" autoComplete="new-password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} data-test="new-password" /><p className="sg-hint">You'll need both the file and the password.</p></form>}
+          {only ? <button type="button" className={`sg-b ${tried ? "" : "y"}`} aria-busy={a.busy || undefined} onClick={copy} data-test="copy-account-key">{tried ? "Copy again" : "Copy the key"}</button>
+            : <button type="button" className={`sg-b ${tried ? "" : "y"}`} aria-busy={a.busy || undefined} onClick={save} data-test="save-key">{tried === "file" ? "Save again" : "Save key file"}</button>}
           <Say>{a.error}</Say>
-          {!saved && <p className="sg-two">{ask ? <span /> : <Text run={() => setAsk(true)} data-test="add-password">Add a password</Text>}<Text run={copy} data-test="copy-account-key">Copy the key instead</Text></p>}
-          {shown && <input className="sg-i sg-shown" readOnly value={shown} aria-label="Account key" onFocus={(e) => e.target.select()} />}
+          {!only && <p className="sg-two">{ask || tried ? <span /> : <Text run={() => setAsk(true)} data-test="add-password">Add a password</Text>}<Text run={copy} data-test="copy-account-key">Copy the key instead</Text></p>}
+          {shown && <input className="sg-i sg-shown" readOnly value={shown} aria-label="Account key" onFocus={(e) => e.target.select()} data-test="key-shown" />}
+          {tried === "key" && <p className="sg-hint sg-say" role="status">{copied ? "Key copied. " : "Select the key and copy it. "}Anyone who has it can spend your whole balance. Put it in a password manager, never in a chat or a screenshot.</p>}
         </li>
-        <li className={saved ? "" : "sg-off"} inert={!saved}><h2><i>2</i>Check your copy</h2><p className="sg-hint">Pick the file you just saved. Then you can add funds.</p><KeyField folded kind={saved ? "y" : ""} go="Continue" pick="Choose the saved file" run={(s, p) => client.confirmBackup(s, p)} /></li>
+        <li className={tried ? "" : "sg-off"} inert={!tried}><h2><i>2</i>Check your copy</h2><p className="sg-hint">{tried === "key" ? "Paste the key from the place where you saved it." : "Pick the file you just saved."} Then you can add funds.</p><KeyField key={tried === "key" ? "key" : "file"} folded={tried !== "key"} kind={tried ? "y" : ""} go="Continue" pick="Choose the saved file" run={(s, p) => client.confirmBackup(s, p)} /></li>
       </ol>
     </>
   );
