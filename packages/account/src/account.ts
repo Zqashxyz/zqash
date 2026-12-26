@@ -16,7 +16,8 @@ import { CLOSE_BATCH, DEPOSIT_UNITS, budgetIxs, depositIx, mintOf, networkFee, p
 import { Action, type Statement, type Witness, type WitnessInput } from "./statement.ts";
 import { ticketData, type Ticket } from "./tickets.ts";
 import { DEPTH, Tree } from "./tree.ts";
-import { BAGS, FIRST_WIDE, ORDERS } from "./wide.ts";
+import type { HeldNote } from "./hold.ts";
+import { BAGS, FIRST_WIDE, ORDERS, SUPPLY } from "./wide.ts";
 
 /** Deposit and return: planned, signing, signed, done. */
 export interface DepositOp {
@@ -101,7 +102,7 @@ interface State {
   cancelling?: string[];
 }
 export class AccountError extends Error {
-  readonly code: "backup-first" | "insufficient" | "too-small" | "not-cancellable" | "no-wallet" | "wrong-key" | "nothing-to-return" | "busy" | "bad-address" | "wallet-limit" | "no-ticket" | "no-gas" | "coin" | "coins-off" | "orders-off" | "order-terms";
+  readonly code: "backup-first" | "insufficient" | "too-small" | "not-cancellable" | "no-wallet" | "wrong-key" | "nothing-to-return" | "busy" | "bad-address" | "wallet-limit" | "no-ticket" | "no-gas" | "coin" | "coins-off" | "orders-off" | "order-terms" | "low-sol" | "low-token";
   constructor(code: AccountError["code"]) {
     super(code);
     this.code = code;
@@ -153,6 +154,10 @@ export let coins: {
   list(a: Account): CoinHolding[];
   /** A coin to a new wallet, with SOL for selling it there. Two requests to the relayer, both can be left with it: the tab may close. Returns the issue. */
   takeOut(a: Account, asset: number, amount: bigint, delay?: number, ticket?: Ticket): Promise<string>;
+  /** A coin from the main wallet straight into the account. The wallet, the coin and the amount are public. */
+  hideFrom(a: Account, mint: string, amount: bigint, from: string): Promise<string>;
+  /** Every note of a coin that was ever here, with its secrets: for proofs of holding (hold.ts). */
+  notes(a: Account, asset: number): (HeldNote & { spent: boolean })[];
 };
 export interface LimitView extends Limit {
   /** Cancel was chosen, the pool does not show it yet. */
@@ -196,6 +201,12 @@ export class Account {
           return [{ ...c, asset, ...b, max: (free[0] ?? 0n) + (free[1] ?? 0n), others: c.others.length }];
         });
       },
+      hideFrom: (a, mint, amount, from) => a.#add(() => {
+        if (!a.#s.backedUp) throw new AccountError("backup-first");
+        if (amount <= 0n) throw new AccountError("too-small");
+        return a.#depositOp({ kind: "hide", asset: 0, from, want: amount, mint });
+      }),
+      notes: (a, asset) => a.#s.ledger.notes.filter((n) => n.asset === asset).map((n) => ({ ...a.#secrets(n), amount: n.amount, index: n.index, spent: n.spent })),
       async takeOut(a, asset, amount, delay = 0, ticket) {
         const { take } = await a.#o.ports.relay.info();
         if (take === undefined) throw new AccountError("coins-off");
@@ -305,6 +316,10 @@ export class Account {
   /** Where others can send money into this account (drops.ts). */
   get dropAddress(): string {
     return dropAddress(this.#o.key, this.#scope);
+  }
+  /** The address for drops of hidden $ZQASH. Whoever has both can not tell that they are of one account. */
+  get darkDropAddress(): string {
+    return dropAddress(this.#o.key, this.#scope, 1);
   }
   walletKey(index: number): FreshWallet {
     return this.#o.key.wallet(this.#scope.cluster, index);
@@ -502,7 +517,7 @@ export class Account {
   async #sync() {
     // An older version of the site read a part of the events and could not see drops in them: we read everything once more.
     // The same about coins and dark orders.
-    const again = this.#s.ledger.dropCursor !== this.#s.ledger.cursor || (BAGS && this.#s.ledger.coinCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0) || (ORDERS && this.#s.ledger.limitCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0);
+    const again = this.#s.ledger.dropCursor !== this.#s.ledger.cursor || (BAGS && this.#s.ledger.coinCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0) || (ORDERS && this.#s.ledger.limitCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0) || (SUPPLY && this.#s.ledger.darkCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0);
     const events = await this.#o.ports.feed.events(again ? 0 : this.#s.ledger.cursor);
     if (!events.length || (again && events.length < this.#s.ledger.cursor)) return;
     let facts: Fact[];
@@ -618,11 +633,15 @@ export class Account {
     const rules = bagRules(p!.data), coin = plainCoin(m, mint), added = readBag(record, pool);
     if (!coin) throw new AccountError("coin");
     if (!rules.open) throw new AccountError("coins-off");
-    const mine = (await chain.tokenAccounts(o.from)).map((a) => ({ a, d: AccountLayout.decode(a.data) })).filter((x) => x.d.mint.equals(mint) && x.d.owner.equals(from)).sort((x, y) => (x.d.amount < y.d.amount ? 1 : -1))[0];
+    // Public nodes do not list the tokens of a wallet, and the history of a main wallet can be long: its usual account is asked for by the address.
+    const usual = o.walletIndex === undefined ? coinAccount(coin, from) : null, [known] = usual ? await chain.accounts([usual.toBase58()]) : [];
+    const mine = (usual && known ? [{ address: usual, data: known.data }] : await chain.tokenAccounts(o.from)).map((a) => ({ a, d: AccountLayout.decode(a.data) })).filter((x) => x.d.mint.equals(mint) && x.d.owner.equals(from)).sort((x, y) => (x.d.amount < y.d.amount ? 1 : -1))[0];
     if (!mine?.d.amount) throw new AccountError("nothing-to-return");
     const rent = async (bytes: number) => BigInt(await chain.rent(bytes)), keep = await rent(0);
     const need = rules.fee + networkFee(HIDE_UNITS, micro) + keep + (added ? 0n : (await rent(BAG_SPACE[0])) + (await rent(BAG_SPACE[1])));
     if ((await chain.balance(o.from)) < need) {
+      // The main wallet pays for itself: SOL from the hidden balance would connect the two.
+      if (o.walletIndex === undefined) throw new AccountError("low-sol");
       // The node may not show the top-up yet.
       if (o.topup) return null;
       const amount = need + MIN_SOL_IN > TOPUP ? need + MIN_SOL_IN : TOPUP;
@@ -633,7 +652,8 @@ export class Account {
       await this.#save();
       return null;
     }
-    const { amount } = mine.d;
+    const amount = o.want ?? mine.d.amount;
+    if (amount > mine.d.amount) throw new AccountError("low-token");
     return { amount, ixs: (partial: Digest, ct: Uint8Array) => [...(added ? [] : [addBagIx(pool, coin, from)]), hideIx(pool, { from, source: mine.a.address, coin, amount, partial, ct })] };
   }
   #discount() {
@@ -799,7 +819,7 @@ export class Account {
   }
   #secrets(n: OwnNote) {
     if (!n.drop) return this.#o.key.noteSecrets(this.#scope, n.number);
-    const { sk, cipher } = this.#o.key.dropKeys(this.#scope);
+    const { sk, cipher } = this.#o.key.dropKeys(this.#scope, n.dark ? 1 : 0);
     return { sk, rho: dropRho(cipher, n.number) };
   }
   async #prove(o: SpendOp) {

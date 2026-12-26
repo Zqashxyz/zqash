@@ -5,6 +5,7 @@ import { solscan } from "../config.ts";
 import { format, money, parse, short } from "../lib/money.ts";
 import type { MainWallet } from "../lib/wallet.ts";
 import { Action, Amount, Copy, Out, Panel, Row, amountError, pct } from "../ui/parts.tsx";
+import type { TierInfo } from "../supply/types.ts";
 import type { TermsView } from "./types.ts";
 
 const usd = (n: number) => "$" + n.toLocaleString("en-US", { maximumFractionDigits: n < 1 ? 4 : n < 100 ? 2 : 0 });
@@ -13,12 +14,14 @@ const count = (raw: string, decimals: number, n = Number(raw) / 10 ** decimals) 
 const round = (n: number) => new Intl.NumberFormat("en-US", { notation: "compact", maximumSignificantDigits: 3 }).format(n);
 const MIN = 1_000_000n, CHIPS = ["0.5", "1", "2", "5"];
 
-export function Tiers({ t, main }: { t: TermsView; main: MainWallet | null }) {
-  const token = t.token!, mine = !!main && !!t.name, have = t.usd ?? 0;
+/** dark: the tier of hidden tokens. The better one of the two counts. */
+export function Tiers({ t: terms, main, dark }: { t: TermsView; main: MainWallet | null; dark?: TierInfo | undefined }) {
+  const best = __SUPPLY__ && dark && dark.minUsd > ((main && terms.plans!.find((p) => p.name === terms.name)?.minUsd) || 0) ? dark : undefined, t = best ? { ...terms, name: best.name } : terms;
+  const token = t.token!, mine = (!!main || !!best) && !!t.name, have = t.usd ?? 0;
   return (
     <section className="card wide tp en" aria-labelledby="h-t">
       <div className="hd" style={{ padding: 0 }}><h1 id="h-t">{mine ? `You're on ${t.name}` : "Tiers"}</h1></div>
-      {mine ? <div className="in" style={{ padding: 18, marginTop: 14 }}>
+      {best ? <p className="txt" style={{ marginTop: 8 }}>{__SUPPLY__ ? `Thanks to the ${token.symbol} you hid.` : ""}</p> : mine ? <div className="in" style={{ padding: 18, marginTop: 14 }}>
         <div className="hd"><b style={{ fontWeight: 500 }}>Your {token.symbol}</b><span>{count(t.tokens ?? "0", token.decimals)} ({usd(have)})</span></div>
         {t.next && <><div className="meter" style={{ background: "var(--soft)", marginTop: 12 }}><i style={{ width: `${Math.min(100, Math.round((have / t.next.minUsd) * 100))}%` }} /></div><p className="hint" style={{ marginTop: 9 }}>To reach {t.next.name}: {usd(Math.max(0, t.next.minUsd - have))} more</p></>}
       </div> : <p className="txt" style={{ marginTop: 8 }}>Your tier depends on how much {token.symbol} your main wallet holds.</p>}

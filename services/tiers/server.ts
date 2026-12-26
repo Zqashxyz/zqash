@@ -1,7 +1,8 @@
 // Tiers API: site mode, wallet tier, blind tickets, reduced fee signature, buying the token.
 // A separate process and a separate address from the relayer. Knows the main wallet, does not know fresh ones.
 import type { Keypair } from "@solana/web3.js";
-import { base64, hex, unbase64, type PoolConfig } from "../../packages/account/src/index.ts";
+import { HoldPurpose, base64, epochAt, feePeriod, hex, holdContext, u64le, unbase64, utf8, type PoolConfig } from "../../packages/account/src/index.ts";
+import { FLAG as SUPPLY, HOLD_BODY, periodStart, type HoldDesk, type Supply } from "../hold/desk.ts";
 import { cached, readPool, type PoolView } from "../admin/pool-view.ts";
 import { isAddress, type Plan, type Settings } from "../admin/settings.ts";
 import type { RpcChain } from "../client/index.ts";
@@ -26,6 +27,9 @@ export interface TiersOptions {
   behindProxy: boolean;
   perMinute?: number;
   now?: () => number;
+  /** Dark Supply: proofs of hidden tokens and the public counter. */
+  hold?: HoldDesk;
+  supply?: (ca: string) => Promise<Supply>;
 }
 const blob = (x: unknown, max: number) => {
   try {
@@ -64,6 +68,21 @@ export function tiersServer(o: TiersOptions) {
     if (!Number.isInteger(slippageBps) || slippageBps < 10 || slippageBps > 2000) throw new HttpError(400, "slippage");
     return f(s, { lamports: BigInt(lamports), slippageBps }, c);
   };
+  /** The price we have told the browsers. A proof names the amount for the price its browser knew, and the coin may fall by several percent in the minute between: the best of the last minutes counts. */
+  let told: { ca: string; usd: number; at: number }[] = [];
+  const TOLD = 180, tell = (ca: string, usd: number) => ((told = [...told.filter((x) => x.ca === ca && x.at > now() - TOLD), { ca, usd, at: now() }].slice(-200)), usd);
+  const best = (ca: string, usd: number) => Math.max(usd, ...told.filter((x) => x.ca === ca && x.at > now() - TOLD).map((x) => x.usd));
+  /** The tier of hidden tokens. We learn "at least so much", and the amount is the threshold of the tier, the same for everybody. */
+  const hiddenPlan = async (s: Settings, hold: unknown, x: { purpose: number; period: number; context: Uint8Array; by?: number }) => {
+    const h = await o.hold!.check(hold, { ca: s.token.ca, now: now(), ...x }), { decimals } = await o.desk.mint(s.token.ca);
+    return { tags: h.tags, plan: planFor(s, (Number(h.least) / 10 ** decimals) * best(s.token.ca, await o.desk.price(s))) };
+  };
+  /** While the update is off these addresses do not exist. */
+  const dark = (f: (s: Settings, c: Call) => unknown) => (c: Call) => {
+    const s = o.settings();
+    if (!s.token.ca || s.flags[SUPPLY] !== "on" || !o.hold || !o.supply) throw new HttpError(404, "not found");
+    return f(s, c);
+  };
   const guard = (f: (c: Call) => unknown) => async (c: Call) => {
     try {
       return await f(c);
@@ -78,7 +97,7 @@ export function tiersServer(o: TiersOptions) {
       const flags = Object.keys(s.flags).filter((f) => s.flags[f] === "on");
       const common = { feeBps: p.feeBps, paused: p.paused, feeSigner: me, ticketKey: hex(o.ticketKey), assets: p.assets.map((a) => ({ asset: a.asset, minDeposit: String(a.minDeposit), room: String(a.cap > a.total ? a.cap - a.total : 0n) })), flags };
       if (!s.token.ca) return { ...common, plan: { wallets: s.beta.wallets, feeBps: fee(s.beta.feeBps, p) } };
-      return { ...common, plans: s.plans.map((x) => ({ name: x.name, minUsd: x.minUsd, ...shown(x, p) })), token: { ca: s.token.ca, symbol: s.token.symbol, decimals: (await o.desk.mint(s.token.ca)).decimals, ...(await o.desk.price(s).then((usd) => ({ usd }), () => ({}))) } };
+      return { ...common, plans: s.plans.map((x) => ({ name: x.name, minUsd: x.minUsd, ...shown(x, p) })), token: { ca: s.token.ca, symbol: s.token.symbol, decimals: (await o.desk.mint(s.token.ca)).decimals, ...(await o.desk.price(s).then((usd) => ({ usd: tell(s.token.ca, usd) }), () => ({}))) } };
     },
     "POST /v1/session": ({ body }) => o.sessions.open(body, now()),
     "POST /v1/plan": ({ body }) => plan(address(body.wallet)),
@@ -89,14 +108,31 @@ export function tiersServer(o: TiersOptions) {
       return { evaluated: r.evaluated.map(base64), proof: base64(r.proof) };
     }),
     "POST /v1/deposit/sign": guard(async ({ body }) => {
-      const r = readDeposit(blob(body.tx, 2000), o.pool, me);
-      return { signature: base64(cosign(r, o.feeSigner, (await plan(r.wallet)).feeBps)) };
+      const r = readDeposit(blob(body.tx, 2000), o.pool, me), s = o.settings(), open = (await plan(r.wallet)).feeBps;
+      if (body.hold === undefined || s.flags[SUPPLY] !== "on" || !s.token.ca || !o.hold) return { signature: base64(cosign(r, o.feeSigner, open)) };
+      const hidden = await hiddenPlan(s, body.hold, { purpose: HoldPurpose.fee, period: feePeriod(r.wallet), context: holdContext("fee", utf8(r.wallet)) });
+      return { signature: base64(cosign(r, o.feeSigner, Math.min(open, fee(hidden.plan.feeBps, await pool())))) };
+    }),
+    // No wallet and no pass here: only the notes, and they are not named.
+    "POST /v1/hidden/tickets": guard(dark(async (s, { body }) => {
+      const epoch = epochAt(now());
+      if (body.epoch !== epoch) throw new HttpError(400, "epoch");
+      if (!Array.isArray(body.blinded) || !body.blinded.length || body.blinded.length > 200) throw new HttpError(400, "format");
+      const blinded = body.blinded.map((b: unknown) => blob(b, 64)) as Uint8Array[], { tags, plan } = await hiddenPlan(s, body.hold, { purpose: HoldPurpose.tickets, period: epoch, context: holdContext("tickets", u64le(BigInt(epoch)), ...blinded), by: periodStart(epoch) });
+      const r = o.issuer.grantHidden(tags, plan.wallets, epoch, blinded, now());
+      return { evaluated: r.evaluated.map(base64), proof: base64(r.proof) };
+    })),
+    "GET /v1/supply": dark((s, c) => {
+      // The landing page asks too, it lives on another address.
+      c.reply.setHeader("access-control-allow-origin", "*");
+      return o.supply!(s.token.ca);
     }),
     "POST /v1/buy/quote": buying((s, b) => o.market.quote(s, b.lamports, b.slippageBps)),
     "POST /v1/buy/tx": guard(buying((s, b, c) => o.market.build(s, address(c.body.wallet), b.lamports, b.slippageBps))),
   }, {
-    behindProxy: o.behindProxy,
-    before: (_, c) => {
+    behindProxy: o.behindProxy, maxBody: (route) => (route === "POST /v1/hidden/tickets" || route === "POST /v1/deposit/sign" ? HOLD_BODY : 65_536),
+    before: (route, c) => {
+      if (route === "POST /v1/hidden/tickets" && !limiter.allow(c.ip, "hidden", 12)) throw new HttpError(429, "slow down");
       if (!limiter.allow(c.ip, "tiers", o.perMinute ?? 120)) throw new HttpError(429, "slow down");
     },
   });

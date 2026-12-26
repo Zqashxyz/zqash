@@ -41,7 +41,7 @@ function Ring({ op }: { op: OpView }) {
   return <Stage><div className="ring">{Array.from({ length: 40 }, (_, i) => <i key={i} className={i < on ? "" : "p"} style={{ transform: `rotate(${i * 9}deg)` }} />)}<p role="timer"><span className="big">{leftText(left)}</span></p></div></Stage>;
 }
 function Steps({ op }: { op: OpView }) {
-  const list = op.kind === "deposit" ? ["Your wallet", "Solana"] : op.kind === "return" ? ["Collect", "Solana"] : __ORDERS__ && op.kind === "limit" ? ["Proof", "Send", "Solana"] : op.asset === 2 && op.kind === "issue" ? ["Proof", "Wait", "Solana", "Swap"] : ["Proof", "Wait", "Solana"];
+  const list = op.kind === "deposit" || (__SUPPLY__ && op.kind === "hide") ? ["Your wallet", "Solana"] : op.kind === "return" ? ["Collect", "Solana"] : __ORDERS__ && op.kind === "limit" ? ["Proof", "Send", "Solana"] : op.asset === 2 && op.kind === "issue" ? ["Proof", "Wait", "Solana", "Swap"] : ["Proof", "Wait", "Solana"];
   // "asking": the proof is ready, the relayer has not confirmed the request yet, so nothing is on Solana.
   const at = ({ adding: 1, asking: 1, scheduled: 1, sending: 2, swapping: 3 } as Partial<Record<Step, number>>)[op.step] ?? 0;
   return <ol className="steps3">{list.map((x, i) => <li key={x} className={i < at ? "ok" : i === at ? "on" : ""} aria-current={i === at ? "step" : undefined}>{x}</li>)}</ol>;
@@ -65,6 +65,12 @@ export function Operation({ op, v, main, signing, sign, go }: Props) {
       <p className="txt">The swap didn't go through at your price, so {amount} returned to your account.</p><p><Hidden /></p>
     </Panel>
   );
+  if (__SUPPLY__ && op.kind === "hide" && op.step === "done") return (
+    <Panel {...all} size="lg" title="Hidden" foot={<><Action kind="y" run={() => go.page("tiers")} data-test="to-supply">See what it keeps</Action>{toAccount}</>}>
+      <Stage><Seal /></Stage><p className="big" data-test="op-amount"><V>{amount}</V></p>
+      <p className="txt">It’s in your hidden balance now, and it counts for your tier.</p><p><Hidden /></p>
+    </Panel>
+  );
   if (op.step === "done") {
     // Its place is the window over the page (Reveal), this card stays behind it.
     if (op.kind === "issue") return <Panel {...all} title="Your wallet is ready"><Stage c="y"><Seal /></Stage><p className="big"><V>{op.gas ? amount : money(op.amountOut ?? op.amount, 1)}</V></p></Panel>;
@@ -85,7 +91,7 @@ export function Operation({ op, v, main, signing, sign, go }: Props) {
     if (signing) return <Panel {...all} back={undefined} title="Confirm in your wallet"><Stage><span className="ask">{main?.icon ? <Logo src={main.icon} s={86} /> : <span className="tile"><Icon n="wallet" /></span>}</span></Stage><Steps op={op} /><p className="big"><V>{amount}</V></p><p className="txt">From {short(op.from!)}</p></Panel>;
     const other = main && op.from !== main.address;
     return (
-      <Panel {...all} title={`Add ${amount}`} foot={<>
+      <Panel {...all} title={`${__SUPPLY__ && op.kind === "hide" ? "Hide" : "Add"} ${amount}`} foot={<>
         {main ? <Action kind="y" disabled={!!other} run={() => sign(op.id)} data-test="continue">Continue in {main.name}</Action> : <Action kind="y" run={go.connect}>Connect wallet</Action>}
         <Action kind="s" run={async () => { await client.cancel(op.id); go.close(); }} data-test="cancel">Cancel</Action>
       </>}>
@@ -106,7 +112,7 @@ export function Operation({ op, v, main, signing, sign, go }: Props) {
     : op.step === "asking" ? <Stage><span className="ask"><span className="tile"><Icon n="send-horizontal" /></span></span></Stage>
     : op.step === "swapping" ? <Stage><div className="swp"><Coin id={2} /><Coin id={1} /></div></Stage>
     : op.step === "checking" ? <Tile n="search" />
-    : op.kind === "deposit" ? <Path from={<Mine main={main} s={62} />} to={<Pool />} id={op.asset} />
+    : op.kind === "deposit" || (__SUPPLY__ && op.kind === "hide") ? <Path from={<Mine main={main} s={62} />} to={<Pool />} id={op.asset} />
     : op.kind === "return" ? <Path from={<Icon n="wallet" />} to={<Pool />} id={1} />
     : <Path from={<Pool />} to={<Icon n={op.kind === "issue" ? "wallet" : __ORDERS__ && op.kind === "limit" ? "clock" : "arrow-up-from-line"} />} id={op.asset} />;
   return (

@@ -11,7 +11,7 @@ import { compress } from "./poseidon2.ts";
 import { Action } from "./statement.ts";
 import { readTicketId } from "./tickets.ts";
 import { Tree } from "./tree.ts";
-import { BAGS, FIRST_WIDE, ORDERS, type CoinInfo } from "./wide.ts";
+import { BAGS, FIRST_WIDE, ORDERS, SUPPLY, type CoinInfo } from "./wide.ts";
 
 export interface OwnNote {
   number: bigint;
@@ -22,6 +22,8 @@ export interface OwnNote {
   spent: boolean;
   /** Sent by somebody else to the drop address: its secrets are derived in another way. */
   drop?: true;
+  /** It came to the second drop address, the one for hidden $ZQASH. */
+  dark?: true;
 }
 export interface IssuedWallet {
   index: number;
@@ -85,6 +87,8 @@ export interface Ledger {
   /** The same for dark orders. */
   limitCursor?: number;
   limits?: Limit[];
+  /** The same for the second drop address. */
+  darkCursor?: number;
   leaves: number;
   rootSeq: bigint;
   notes: OwnNote[];
@@ -106,13 +110,12 @@ export class Scanner {
   readonly #key: AccountKey;
   readonly #scope: Scope;
   readonly #cipher: Uint8Array;
-  readonly #drop: { sk: Digest; cipher: Uint8Array; owner: Digest };
+  readonly #drops: { sk: Digest; cipher: Uint8Array; owner: Digest }[];
   constructor(key: AccountKey, scope: Scope) {
     this.#key = key;
     this.#scope = scope;
     this.#cipher = key.noteCipherKey(scope);
-    const d = key.dropKeys(scope);
-    this.#drop = { ...d, owner: ownerOf(d.sk) };
+    this.#drops = (SUPPLY ? ([0, 1] as const) : ([0] as const)).map((n) => key.dropKeys(scope, n)).map((d) => ({ ...d, owner: ownerOf(d.sk) }));
   }
 
   /** Applies events in order. The root is compared after each one: incomplete or altered data does not pass. */
@@ -126,6 +129,7 @@ export class Scanner {
       l.dropCursor = ++l.cursor;
       if (BAGS) l.coinCursor = l.cursor;
       if (ORDERS) l.limitCursor = l.cursor;
+      if (SUPPLY) l.darkCursor = l.cursor;
     }
     return facts;
   }
@@ -148,10 +152,10 @@ export class Scanner {
     return true;
   }
   #addDrop(l: Ledger, s: SeenEvent, e: DepositEvent) {
-    const n = decryptNote(this.#drop.cipher, e.ct);
-    if (n?.kind !== NoteKind.drop || !e.amount) return;
-    if (String(commitment(compress(this.#drop.owner, dropRho(this.#drop.cipher, n.number)), e.asset, e.amount)) !== String(e.cm)) return;
-    l.notes.push({ number: n.number, asset: e.asset, amount: e.amount, index: e.index, nf: hex(digestBytes(nullifier(this.#drop.sk, e.index))), spent: false, drop: true });
+    const which = this.#drops.findIndex((d) => decryptNote(d.cipher, e.ct)), d = this.#drops[which], n = d && decryptNote(d.cipher, e.ct);
+    if (!d || n?.kind !== NoteKind.drop || !e.amount) return;
+    if (String(commitment(compress(d.owner, dropRho(d.cipher, n.number)), e.asset, e.amount)) !== String(e.cm)) return;
+    l.notes.push({ number: n.number, asset: e.asset, amount: e.amount, index: e.index, nf: hex(digestBytes(nullifier(d.sk, e.index))), spent: false, drop: true, ...(which && { dark: true as const }) });
     l.history.push({ type: "drop", asset: e.asset, amount: e.amount, fee: e.fee, address: base58.encode(e.depositor), signature: s.signature, time: s.time });
   }
   #open = (ct: Uint8Array) => decryptNote(this.#cipher, ct);

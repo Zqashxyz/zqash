@@ -1,0 +1,22 @@
+[package]
+name = "zqash-hold-wasm"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Proof of holding for the browser and for the service that checks it"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zqash-core = { path = "../core" }
+zqash-hold = { path = "../hold" }
+
+[workspace]
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

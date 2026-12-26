@@ -4,12 +4,13 @@ import { ed25519 } from "@noble/curves/ed25519.js";
 import { base58 } from "@scure/base";
 import { PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
-import { parseDropAddress, utf8, view, type Scope } from "../../packages/account/src/index.ts";
+import { HoldPurpose, holdContext, holdStep, parseDropAddress, u64le, utf8, view, type Scope } from "../../packages/account/src/index.ts";
+import { FLAG as SUPPLY, HOLD_BODY, type HoldDesk } from "../hold/desk.ts";
 import { cached } from "../admin/pool-view.ts";
 import { isAddress, type Settings } from "../admin/settings.ts";
 import { Limiter } from "../src/relay-http.ts";
 import { HttpError, jsonServer, type Call } from "../tiers/http.ts";
-import type { Book } from "./book.ts";
+import { isDark, type Book } from "./book.ts";
 import type { DropsControl } from "./control.ts";
 import { FLAG } from "./engine.ts";
 import type { DropsNet } from "./net.ts";
@@ -31,6 +32,8 @@ export interface DropsServerOptions {
   behindProxy: boolean;
   perMinute?: number;
   now?: () => number;
+  /** Dark Supply */
+  hold?: HoldDesk;
 }
 export const previewPass = (secret: Uint8Array) => createHmac("sha256", secret).update("zqash/drops/preview/v1").digest("base64url");
 export function dropsServer(o: DropsServerOptions) {
@@ -47,6 +50,10 @@ export function dropsServer(o: DropsServerOptions) {
   const on = (f: (c: Call, s: Settings) => unknown) => (c: Call) => {
     const s = o.settings(), have = Buffer.from(String(c.headers["x-zqash-preview"] ?? "")), mine = s.flags[FLAG] === "admin" && have.length === preview.length && timingSafeEqual(have, preview);
     if ((s.flags[FLAG] !== "on" && !mine) || !s.token.ca) throw new HttpError(404, "not found");
+    return f(c, s);
+  };
+  const dark = (f: (c: Call, s: Settings) => unknown) => (c: Call, s: Settings) => {
+    if (s.flags[SUPPLY] !== "on" || !o.hold) throw new HttpError(404, "not found");
     return f(c, s);
   };
   const worth = async (s: Settings, wallet: string) => {
@@ -98,11 +105,34 @@ export function dropsServer(o: DropsServerOptions) {
       book.join(wallet, address, now());
       return { pass: pass(wallet), ...state(wallet) };
     }),
+    // Hidden tokens. No wallet and no signature: the proof is made for one drop address and is worth nothing for another.
+    "GET /v1/drops/snaps": on(dark(() => ({ snaps: book.points() }))),
+    "POST /v1/drops/hidden/claim": on(dark(async ({ body }, s) => {
+      const { address, first, last, hold } = body, points = book.points(), a = points.find((p) => p.id === first), b = points.find((p) => p.id === last);
+      try {
+        parseDropAddress(address, o.scope);
+      } catch {
+        throw new HttpError(400, "address");
+      }
+      if (!a || !b || first > last || a.period !== b.period) throw new HttpError(409, "retry");
+      const h = await o.hold!.check(hold, { ca: s.token.ca, purpose: HoldPurpose.drops, period: a.period, context: holdContext("drops", utf8(address), u64le(BigInt(first)), u64le(BigInt(last))) });
+      // In the tree at the first snapshot and unspent at the last one: hidden all the time between them.
+      if (h.at !== a.count || h.count !== b.count) throw new HttpError(400, "snapshot");
+      if (h.least !== holdStep(h.least)) throw new HttpError(400, "step");
+      if (!book.holder(address) && book.holders().length >= MAX_HOLDERS) throw new HttpError(503, "try again");
+      if (!book.claim(address, first, last, h.tags, h.least, now())) throw new HttpError(403, "counted");
+      return { counted: book.counted(address) };
+    })),
+    "POST /v1/drops/hidden/me": on(dark(({ body }) => {
+      if (typeof body.address !== "string" || !isDark(body.address)) throw new HttpError(400, "address");
+      return { saved: book.holder(body.address)?.owed ?? 0n, counted: book.counted(body.address) };
+    })),
     "POST /v1/drops/me": on((c) => state(known(c))),
     "POST /v1/drops/leave": on((c) => (book.leave(known(c)), { connected: false })),
   }, {
-    behindProxy: o.behindProxy, maxBody: 4096,
-    before: (_, c) => {
+    behindProxy: o.behindProxy, maxBody: (route) => (route === "POST /v1/drops/hidden/claim" ? HOLD_BODY : 4096),
+    before: (route, c) => {
+      if (route === "POST /v1/drops/hidden/claim" && !limiter.allow(c.ip, "hidden", 30)) throw new HttpError(429, "slow down");
       if (!limiter.allow(c.ip, "drops", o.perMinute ?? 60)) throw new HttpError(429, "slow down");
     },
   });

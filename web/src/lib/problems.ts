@@ -35,7 +35,7 @@ const TEXT: Record<Problem, string> = {
   "wrong-password": "Wrong password.",
   declined: "You declined it in your wallet. Nothing was sent.",
   "low-sol": "Not enough SOL in your wallet for this amount and the network fee.",
-  "low-token": "Not enough ZEC in your wallet.",
+  "low-token": "Not enough of it in your wallet.",
   paused: "Deposits are paused right now. Withdrawals still work.",
   limit: "The pool is at its limit right now. Try a smaller amount.",
   network: "Connection dropped. We'll keep trying, your money is safe.",

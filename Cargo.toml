@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/prover"]
-exclude = ["program", "crates/harness", "crates/wasm", "packages"]
+members = ["crates/core", "crates/prover", "crates/hold"]
+exclude = ["program", "crates/harness", "crates/wasm", "crates/hold-wasm", "packages"]
 
 [profile.release]
 opt-level = 3

@@ -207,6 +207,7 @@ test("all data of the service and the relayer together, even with the secret key
   assert.ok(G.multiply(h2).multiply(Fn.mul(Fn.mul(blind, h1), Fn.inv(h2))).equals(seen));
   // 4. The databases have no times: a pair cannot be matched by them either.
   const tables = [...files.matchAll(/CREATE TABLE \w+ \(([^)]*)\)/g)].map((m) => m[1]!);
-  assert.equal(tables.length, 2);
+  // The third one is of Dark Supply: period, tag of a note, claim.
+  assert.equal(tables.length, 3);
   assert.ok(!/time|created|date|_at/i.test(tables.join()));
 });

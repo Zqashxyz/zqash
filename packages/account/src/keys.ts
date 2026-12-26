@@ -47,8 +47,8 @@ export class AccountKey {
     return { sk: this.#field("note/sk", s, n), rho: this.#field("note/rho", s, n) };
   }
   noteCipherKey = (s: Scope) => this.#derive("note/cipher", 32, s.cluster, s.pool);
-  /** One spending secret and one cipher key for everything others send here (drops.ts). */
-  dropKeys = (s: Scope) => ({ sk: this.#field("drop/sk", s, 0n), cipher: this.#derive("drop/cipher", 32, s.cluster, s.pool) });
+  /** One spending secret and one cipher key for everything others send here (drops.ts). 1: the address for drops of hidden $ZQASH, nobody can connect it with the first one. */
+  dropKeys = (s: Scope, n: 0 | 1 = 0) => ({ sk: this.#field("drop/sk", s, BigInt(n)), cipher: this.#derive("drop/cipher", 32, s.cluster, s.pool, ...(n ? [Uint8Array.of(n)] : [])) });
   /** Ticket secrets (tickets.ts): the same on any device with this key. */
   ticketSecret = (s: Scope, purpose: "nonce" | "blind", id: string, length: number) => this.#derive("ticket/" + purpose, length, s.cluster, s.pool, utf8(id));
   /** Cancels an order (limits.ts). It becomes public when it is used, and it is good for that order only. */

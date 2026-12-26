@@ -2,6 +2,8 @@
 // Facts: README.md, SPEC.md, docs/core-report.md. When a number changes in the program or the services, change it here in the same commit.
 /** ZQASH_DROPS=0: the page without the section about drops. */
 const DROPS = process.env.ZQASH_DROPS !== '0';
+/** ZQASH_SUPPLY=1: the page with the section about Dark Supply. */
+const SUPPLY = process.env.ZQASH_SUPPLY === '1';
 const now = { bits: 111, quantum: 55, capSol: '50 SOL', capZec: '4 ZEC', maxSol: '5 SOL', maxZec: '0.4 ZEC', depositFee: '0.2%', maxDepositFee: '1%', gasSol: '0.001 SOL', gasZec: '0.00025 ZEC', delay: '2 to 10 minutes', tickets: '30 days' };
 
 export default ({ A, ck, arrow, app, token }) => {
@@ -14,7 +16,7 @@ export default ({ A, ck, arrow, app, token }) => {
     ['Tickets that count active wallets', 'A curve. A forged one can’t move money', 0], ['Connection between your browser and our site', 'Ordinary HTTPS', 0]
   ].map(([a, b, y]) => `<tr><th scope="row">${a}</th><td>${b}</td><td><span class="yn${y ? ' y' : ''}">${y ? ck(12) + 'Yes' : 'No'}</span></td></tr>`).join('')}</tbody></table></div>`;
   const seen = `<div class="seen"><div><h3>Anyone can see</h3><ul><li>That your wallet sent money to the pool, how much and when</li><li>That the pool paid a new address, how much and when</li><li>Every trade the fresh wallet makes</li><li>That the fresh wallet paid the pool back, how much and when</li><li>The total held by the pool</li></ul></div><div class="dk"><h3>Not on the chain</h3><ul><li>Your balance inside the account</li><li>Which deposit paid for which fresh wallet</li><li>Whose balance the money came back to</li><li>The change left after a withdrawal</li><li>The list of your fresh wallets</li></ul></div></div>`;
-  const toc = [['hide', 'Hide'], ['quantum', 'Quantum'], ['trade', 'Trade'], ['public', 'What is public'], ['key', 'Your key'], ['relayer', 'Relayer'], ['bags', 'Hidden bags'], ['orders', 'Dark orders'], ...(DROPS ? [['drops', 'Drops']] : []), ['limits', 'Limits']];
+  const toc = [['hide', 'Hide'], ['quantum', 'Quantum'], ['trade', 'Trade'], ['public', 'What is public'], ['key', 'Your key'], ['relayer', 'Relayer'], ['bags', 'Hidden bags'], ...(SUPPLY ? [['supply', 'Dark Supply']] : []), ['orders', 'Dark orders'], ...(DROPS ? [['drops', 'Drops']] : []), ['limits', 'Limits']];
   return `<main id="main"><section class="wrap doc-top"><h1>How it works</h1><p class="lg">What Zqash hides, what the proof covers, what stays public, and where the limits are. All of it, in one place.</p><nav class="toc" aria-label="On this page">${toc.map(([h, t]) => `<a href="#${h}">${t}</a>`).join('')}</nav></section>
 <div class="wrap docs">
 ${sec('hide', A.eyeoff(), 'Hide like Zcash.', 'The pool keeps shielded notes, not account balances.', [
@@ -72,6 +74,15 @@ ${DROPS ? sec('drops', A.envelope(), 'Drops.', 'Hold $ZQASH, and we send ZEC to 
     ['What we know', 'Which wallet is connected to which drop address, and how much is saved up for it. When a payout is final, we erase the record of who it was for. If you connect two wallets to one account, we can see that they share it.'],
     ['What we can’t see', 'Where the money goes next. A drop address lets us send, but not spend or notice that you spent. When you use the money, it leaves the pool like anyone else’s.'],
     ['What anyone can see', 'Every payout and its amount are on the chain, without your address. Token balances are public too, so somebody can compare the sizes and guess which payout was yours. If you then withdraw exactly the same amount, that withdrawal can be matched as well. Use a different amount and give it time.']]) : ''}
+${SUPPLY ? sec('supply', A.eyeoff(), 'Dark Supply.', 'Hide your $ZQASH and keep what it gives you: your tier and your drops.', [
+    ['How it works', 'You move $ZQASH from your main wallet into your hidden balance. Your browser then builds a proof that at least the amount of a tier is hidden there and was not spent. Our server checks it. The proof is built from hashes, like every proof here, and it never goes to Solana.'],
+    ['What we learn', 'That somebody has hidden enough for this tier. Not the exact amount, not which hidden tokens they are, and not when you spend them. The proof carries a one-time mark, so the same tokens can’t be counted twice.'],
+    ['When we can guess', 'If you add funds with the lower fee, we learn that this wallet belongs to somebody with enough hidden $ZQASH. Our server also sees your IP address while you are connected. If few people have hidden $ZQASH, there are few to choose from.'],
+    ['What anyone can see', 'The moment of hiding is public: your wallet, the amount and the time. So is every amount that comes out and the wallet it goes to. If you take out the same amount, it can be matched. Our server knows this too.'],
+    ['What works when', 'The lower deposit fee works as soon as the tokens are hidden. Fresh wallets are given out per 30 days. When you hide $ZQASH from your main wallet, the app first takes the fresh wallets of your present tier, and they work until the period ends. In the next period the hidden $ZQASH gives you new ones. If it got into your hidden balance another way, its fresh wallets start with the next period.'],
+    ['Hidden and open', 'They don’t add up. We look at what your main wallet holds and at what you proved, and the better tier counts.'],
+    ['Drops', 'We note the state of the pool several times a day. When you open the app, your browser proves how much was hidden at each of those moments, also at those you missed. The amount is rounded down to a step: 100, 150, 200, 300, 400, 600, 800 and so on. Open the app at least once between two drops, or that time doesn’t count.'],
+    ['The public number', 'How much $ZQASH is hidden in total is the balance of one vault on Solana. Anyone can check it.']]) : ''}
 ${sec('limits', A.lock(), 'Limits.', 'What you should know before you put money in.', [
     ['No external audit yet', 'We test the program against forged proofs, repeated withdrawals and changed amounts, and it rejects them. It has not been checked by an outside firm, and there was no independent security review. A mistake in the program could cost you the money in the pool, so add only what you can afford to lose.'],
     ['The pool has a limit', `${now.capSol} and ${now.capZec} in total, written in the program’s own account. The app takes up to ${now.maxSol} or ${now.maxZec} at a time. We’ll raise the limit only after an external audit.`],

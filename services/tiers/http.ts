@@ -18,7 +18,7 @@ export interface Call {
 export type Routes = Record<string, (c: Call) => unknown>;
 const json = (_: string, x: unknown) => (typeof x === "bigint" ? String(x) : x);
 
-export function jsonServer(service: string, routes: Routes, o: { behindProxy: boolean; maxBody?: number; before?: (route: string, c: Call) => void; other?: (path: string, r: ServerResponse) => boolean }) {
+export function jsonServer(service: string, routes: Routes, o: { behindProxy: boolean; maxBody?: number | ((route: string) => number); before?: (route: string, c: Call) => void; other?: (path: string, r: ServerResponse) => boolean }) {
   const s = createServer({ requestTimeout: 30_000, maxHeaderSize: 16_384 }, async (q, r) => {
     const send = (code: number, x: unknown) => {
       if (r.headersSent) return;
@@ -37,9 +37,10 @@ export function jsonServer(service: string, routes: Routes, o: { behindProxy: bo
       o.before?.(route, c);
       if (q.method === "POST") {
         const parts: Buffer[] = [];
+        const most = typeof o.maxBody === "function" ? o.maxBody(route) : (o.maxBody ?? 65_536);
         let n = 0;
         for await (const b of q) {
-          if ((n += b.length) > (o.maxBody ?? 65_536)) throw new HttpError(413, "too large");
+          if ((n += b.length) > most) throw new HttpError(413, "too large");
           parts.push(b);
         }
         try {

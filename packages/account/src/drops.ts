@@ -17,8 +17,8 @@ const PREFIX = "zqd1", TAG = utf8("zqash-drop-address/1");
 /** The pool and the network are inside the checksum: an address of another pool does not pass, money sent there would be lost. */
 const checksum = (s: Scope, body: Uint8Array) => sha256(concat(TAG, s.cluster, s.pool, body)).slice(0, 4);
 
-export function dropAddress(key: AccountKey, s: Scope): string {
-  const d = key.dropKeys(s), body = concat(digestBytes(ownerOf(d.sk)), d.cipher);
+export function dropAddress(key: AccountKey, s: Scope, n: 0 | 1 = 0): string {
+  const d = key.dropKeys(s, n), body = concat(digestBytes(ownerOf(d.sk)), d.cipher);
   return PREFIX + base58.encode(concat(body, checksum(s, body)));
 }
 export function parseDropAddress(text: string, s: Scope): DropAddress {

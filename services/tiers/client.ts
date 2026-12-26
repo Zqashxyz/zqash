@@ -1,7 +1,7 @@
 // Tiers for the site. The same address as the site: here only the main wallet of a user is known.
 import { VersionedTransaction } from "@solana/web3.js";
 import { base58 } from "@scure/base";
-import { base64, encode, unbase64, utf8, type Discount, type Signed, type TicketIssuer, type TicketReturns } from "../../packages/account/src/index.ts";
+import { base64, encode, unbase64, utf8, type Discount, type HoldProof, type Signed, type TicketIssuer, type TicketReturns } from "../../packages/account/src/index.ts";
 import { decode } from "../../packages/account/src/codec.ts";
 import type { RpcChain } from "../client/chain.ts";
 import type { BuyQuote, BuyTx } from "./buy.ts";
@@ -93,7 +93,7 @@ export class HttpTiers implements TicketIssuer, Discount {
 
   // The discount port of the account
   signer = async () => this.#signer ?? (await this.config()).feeSigner;
-  sign = async (tx: Uint8Array) => unbase64((await this.#call<{ signature: string }>("/v1/deposit/sign", { tx: base64(tx) })).signature);
+  sign = async (tx: Uint8Array, hold?: HoldProof) => unbase64((await this.#call<{ signature: string }>("/v1/deposit/sign", { tx: base64(tx), ...(hold && { hold }) })).signature);
 
   quote = (lamports: bigint, slippageBps = 100) => this.#call<BuyQuote>("/v1/buy/quote", { lamports: String(lamports), slippageBps });
   /** Buys and waits for confirmation. Returns the signature and the tier already in effect. */

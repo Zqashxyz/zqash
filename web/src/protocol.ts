@@ -3,6 +3,7 @@
 import type { BagView, BagsCommands, CoinLabel } from "./bags/types.ts";
 import type { Market, OrderView, OrdersCommands } from "./orders/types.ts";
 import type { DropsCommands } from "./drops/types.ts";
+import type { SupplyCommands, SupplyView } from "./supply/types.ts";
 import type { TermsCommands, TermsView } from "./token/types.ts";
 
 export type Step = "wallet" | "checking" | "adding" | "proof" | "asking" | "scheduled" | "sending" | "swapping" | "done" | "refunded" | "cancelled";
@@ -75,6 +76,8 @@ export interface View {
   market?: Market;
   solUsd?: number;
   prices?: Record<number, number>;
+  /** the token of the project, hidden: by everyone and by this account */
+  supply?: SupplyView;
 }
 export type Problem =
   | "backup-first" | "insufficient" | "too-small" | "not-cancellable" | "no-wallet" | "wrong-key" | "nothing-to-return" | "busy" | "bad-address"
@@ -97,7 +100,7 @@ export interface Inspect {
   extra: bigint;
   tokens: { mint: string; amount: bigint }[];
 }
-export interface Commands extends TermsCommands, DropsCommands, BagsCommands, OrdersCommands {
+export interface Commands extends TermsCommands, DropsCommands, BagsCommands, OrdersCommands, SupplyCommands {
   boot(): { hasKey: boolean };
   create(): void;
   /** The key file. The page hands it to the browser or to the share sheet and does not read it. */

@@ -105,9 +105,19 @@ const bags = (nav: Partial<Nav> = {}, acts: State["acts"] = []): Make => home(na
   v.terms!.flags = ["bags", "orders"];
   v.history.unshift({ ...v.history[0]!, type: "hide" as never, asset: 300, amount: 1_234_567_891_234n, time: at(24, 20, 1) }, { ...v.history[0]!, type: "hide" as never, asset: 301, amount: 98_700n, time: at(24, 20, 0) });
 }, { acts });
+/** Dark Supply on the Tiers page: nobody yet, a tier, a tier that waits for its wallets, hiding. */
+const supply = (kind: "none" | "tier" | "waits", nav: Partial<Nav> = {}, acts: State["acts"] = [], main = true): Make => home({ page: "tiers", ...nav }, (v) => {
+  token(v);
+  learn({ 300: COINS[300] });
+  const mine = kind === "none" ? 0n : 74_285_714_285n, plans = v.terms!.plans!, { name: _, next: __, ...t } = v.terms!;
+  v.terms = { ...t, name: "Free", usd: 0, tokens: "0", next: plans[1]!, flags: ["bags", "drops", "supply"], feeBps: kind === "none" ? 20 : 10 };
+  v.ops.unshift(op({ id: "d", kind: "hide", step: "wallet", asset: 300, amount: 50_000_000_000n, from: MAIN, seen: true }), op({ id: "h", kind: "hide", step: "done", asset: 300, amount: 50_000_000_000n, from: MAIN, seen: true }));
+  if (__SUPPLY__) v.supply = { asset: 300, hidden: mine, nextPeriod: Date.UTC(2027, 0, 2) / 1000, ...(kind === "tier" && { kept: true }), all: { hidden: kind === "none" ? 0n : 38_412_345_678_901n, supply: 999_812_345_678_901n, vault: W[8]! }, ...(kind === "none" ? { next: { ...plans[1]!, more: 46_190_000_000n } } : { tier: plans[1]!, next: { ...plans[2]!, more: 387_614_285_715n }, drops: { of: 9, counted: 7 } }), ...(kind === "waits" && { ticketsFrom: Date.UTC(2027, 0, 2) / 1000 }) };
+}, { acts, main });
 const AMOUNT = "#amount", ZEC = '[data-test="coin"]', KEY = '[data-test="key-text"]', PHANTOM: [string] = ['[data-test="wallet-Phantom"]'], OPEN: [string] = ['[data-test="key-submit"]'], SAVE: [string] = ['[data-test="save-key"]'], FILE: [string, string] = ['[data-test="key-input"]', "zqash-account-key.json"];
 
 export const states: Record<string, Make> = {
+  ...(__SUPPLY__ && { supply: supply("tier"), "supply-none": supply("none"), "supply-waits": supply("waits"), "supply-hide": supply("tier", { panel: { at: "hide" } }, [["#amount", "50000"]]), "supply-hide-less": supply("none", { panel: { at: "hide" } }, [["#amount", "45000"]]), "supply-hide-guest": supply("none", { panel: { at: "hide" } }, [], false), "supply-op": supply("tier", { panel: { at: "op", id: "d" } }), "supply-done": supply("tier", { panel: { at: "op", id: "h" } }) }),
   drops: drops("on"), "drops-new": drops("off"), "drops-guest": drops("off", false),
   // Before the account. The names are those of the design.
   start: start(), wait: start({ wallet: "hang", acts: [PHANTOM] }), connected: start({}, true), making: start({ acts: [['[data-test="create"]']] }, true), error: start({ wallet: "deny", acts: [PHANTOM] }), "no-wallet": start({ wallets: ["Phantom", "Solflare"] }), more: start({ wallets: ["Phantom", "Solflare"], acts: [['[data-test="more-wallets"]']] }),

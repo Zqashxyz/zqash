@@ -12,6 +12,9 @@ import { OrdersDesk } from "../orders/worker.ts";
 import type { OrdersCommands } from "../orders/types.ts";
 import type { BagsCommands } from "../bags/types.ts";
 import { DropsDesk } from "../drops/worker.ts";
+import { PENDING } from "../supply/types.ts";
+import type { SupplyCommands } from "../supply/types.ts";
+import { SupplyDesk } from "../supply/worker.ts";
 import { Terms } from "../token/worker.ts";
 import type { Commands, FromWorker, HistoryView, OpView, Step, ToWorker, View, WalletView } from "../protocol.ts";
 import { problemOf } from "./problem.ts";
@@ -47,9 +50,10 @@ let seen = new Set<string>(), relayFee: Record<number, bigint> = {}, online = tr
 const balances = new Map<string, bigint>();
 
 async function open(k: AccountKey, restored: boolean) {
-  const a = await Account.open({ key: k, pool, store, ports: { feed: new HttpFeed(feed), prover, relay, chain, quotes, discount: terms.tiers }, lock: tabLock, depositFeeBps: file.depositFeeBps }, restored);
+  const a = await Account.open({ key: k, pool, store, ports: { feed: new HttpFeed(feed), prover, relay, chain, quotes, discount: supply?.discount ?? terms.tiers }, lock: tabLock, depositFeeBps: file.depositFeeBps }, restored);
   await terms.open(k, a, pool, store, tabLock);
   await drops?.open(k, a, pool, store);
+  supply?.open(a);
   key = k;
   account = a;
   push();
@@ -75,6 +79,8 @@ const terms = new Terms({ chain, relay: config.relay, signTx: askTx, signMessage
 const drops = __DROPS__ ? new DropsDesk((from, message) => askPage((signMessage) => ({ signMessage, message, from }))) : null;
 const bags = __BAGS__ ? new BagsDesk({ chain, feed: new HttpFeed(feed), pool }) : null;
 const orders = __ORDERS__ ? new OrdersDesk({ chain, pool }) : null;
+const supply = __SUPPLY__ ? new SupplyDesk({ chain, feed: new HttpFeed(feed), terms, changed: () => push() }) : null;
+if (supply) terms.hidden = () => supply.plan;
 const mainWallet = (address: string): MainWallet => ({
   address,
   async sign(tx) {
@@ -88,14 +94,15 @@ const now = () => Math.floor(Date.now() / 1000);
 function opView(o: Op): OpView {
   const s = "outs" in o ? o : null, d = "want" in o ? o : null;
   let step = STEP[o.state];
-  if (o.kind === "deposit" && o.state === "planned") step = "wallet";
+  const bare = __SUPPLY__ && o.kind === "hide" && o.walletIndex === undefined;
+  if ((o.kind === "deposit" || bare) && o.state === "planned") step = "wallet";
   // The wallet window closed together with the tab: we wait to see whether that transaction was sent anyway.
   if (o.state === "signing" && !asks.size) step = "checking";
   if (o.kind === "return" && !isFinal(o)) step = "adding";
   // "asking": the relayer has not confirmed the request or the Now choice yet, closing the tab still matters.
   if (o.state === "sent") step = account?.hurrying(o.id) ? "asking" : o.notBefore > now() ? "scheduled" : "sending";
   const v: OpView = {
-    id: o.id, kind: o.kind, step, asset: o.asset, amount: (d ? (d.amount ?? d.want) : o.amount) ?? 0n,
+    id: o.id, kind: o.kind, step, asset: bare && !o.asset ? (supply!.view?.asset ?? PENDING) : o.asset, amount: (d ? (d.amount ?? d.want) : o.amount) ?? 0n,
     ...(s?.amountOut !== undefined && { amountOut: s.amountOut }), ...(s?.to && { to: s.to }), ...(d && { from: d.from }),
     ...(o.walletIndex !== undefined && { walletIndex: o.walletIndex }), notBefore: s?.notBefore ?? 0,
     ...(s?.queue && o.state === "sent" && { queue: s.queue }),
@@ -127,8 +134,10 @@ function view(a: Account): View {
     ops: a.operations.filter((o) => !bags?.hidden(o)).filter((o) => !isFinal(o) || (bags && "outs" in o && o.pays && a.operations.some((x) => x.id === o.pays && !isFinal(x))) || o.createdAt > now() - 86_400).map(opView).reverse(),
     ...(bags && { bags: bags.bags(a), labels: bags.labels(a), ...(takeFee !== undefined && { takeFee }) }),
     ...(orders && bags && orderView(a)),
+    ...(supply && supplyView(a)),
   };
 }
+const supplyView = (a: Account): Partial<View> => { const s = supply!.view; return { ...(s && { supply: s }), labels: { ...bags!.labels(a), ...supply!.labels() } }; };
 const orderView = (a: Account): Partial<View> => {
   const list = orders!.list(a), sol = bags!.usd(SOL), prices = Object.fromEntries(list.flatMap((o) => { const p = bags!.usd(o.asset); return p === undefined ? [] : [[o.asset, p]]; }));
   return { orders: list, prices, ...(orders!.market && { market: orders!.market }), ...(sol !== undefined && { solUsd: sol }), ...(orderInfo && { orderFee: orderInfo.fee, orderMin: orderInfo.min }) };
@@ -170,6 +179,7 @@ async function loop() {
     if (visible) await bags?.refresh(account);
     if (visible && orders) await orders.refresh(coins.list(account).length > 0 || limits.list(account).some((o) => o.state === "open"));
     if (visible) await terms.refresh().then(() => terms.sync(balances)).catch(() => {});
+    if (visible && supply) void supply.refresh().then(push, () => {});
     push();
     await Promise.race([sleep(!visible ? 20_000 : more ? 2500 : 8000), new Promise<void>((r) => (wake = r))]);
   }
@@ -223,6 +233,7 @@ const commands: Impl = {
   },
   async deposit(asset, amount, from) {
     const id = await need().a.deposit(asset, amount, from, terms.feeFor(from));
+    supply?.prepareFee(from);
     push();
     return id;
   },
@@ -230,8 +241,10 @@ const commands: Impl = {
     const { a } = need();
     if (a.operations.find((o) => o.id === id)?.failures) await a.retry(id);
     // Wallet tickets: a new user sees the sign-in window once. Declined or the service is silent: this does not block the deposit.
-    await terms.beforeDeposit(from);
+    if (__SUPPLY__ && a.operations.find((o) => o.id === id)?.kind === "hide") await terms.beforeHide(from);
+    else await terms.beforeDeposit(from);
     await tick(mainWallet(from));
+    supply?.touch();
     wake();
   },
   issue: async (asset, amount, delay) => go(await need().a.issue(asset, amount, delay, await terms.ticket())),
@@ -256,6 +269,16 @@ const commands: Impl = {
     placeOrder: async (asset, parts, life, worth) => go(await limits.place(need().a, asset, parts, life, worth)),
     cancelOrder: async (id) => go(await limits.cancel(need().a, id)),
   } satisfies Pick<Impl, keyof OrdersCommands> : {}) as Pick<Impl, keyof OrdersCommands>),
+  ...((__SUPPLY__ ? {
+    supplyBalance: async (wallet) => supply!.balance(wallet),
+    async hideTokens(amount, wallet) {
+      const ca = supply!.ca;
+      if (!ca) throw new Error("coins-off");
+      const id = await coins.hideFrom(need().a, ca, amount, wallet);
+      push();
+      return id;
+    },
+  } satisfies Pick<Impl, keyof SupplyCommands> : {}) as Pick<Impl, keyof SupplyCommands>),
   buyQuote: (lamports) => terms.tiers.quote(lamports),
   async buy(lamports, minOut, wallet) {
     const signature = await terms.buy(lamports, minOut, wallet);
@@ -307,6 +330,7 @@ const commands: Impl = {
     key = account = null;
     terms.close();
     drops?.close();
+    supply?.close();
     await vault.forget();
     balances.clear();
     seen.clear();

@@ -1,0 +1,88 @@
+// A second account of one main wallet: its fresh wallets of this month are at the first account. $ZQASH hidden into the second one has to come out too, with the update off.
+//   node test/supply-second.mjs <chrome> <main wallet> <another wallet> <account key file, new> <screenshots>
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync } from "node:fs";
+import { Keypair } from "@solana/web3.js";
+import * as playwright from "playwright-core";
+import { listen, signIn, stand } from "./stand.mjs";
+import { injectWallet, signIn as press } from "./wallet.mjs";
+
+const [chrome, a, b2, keyFile, shots] = process.argv.slice(2), key = (f) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(f, "utf8")))), step = async (n) => assert.ok((await fetch("http://127.0.0.1:19490/do/" + n)).ok, n), problems = [], log = (...x) => console.log(new Date().toISOString().slice(11, 19), ...x);
+mkdirSync(shots, { recursive: true });
+const { b, url, options, privy } = await stand(playwright, chrome), c = await b.newContext({ ...options, viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true });
+await injectWallet(c, key(a), "Phantom", key(b2));
+listen(c, problems, 390);
+const p = await c.newPage(), at = (id) => p.locator(`[data-test="${id}"]`).locator("visible=true").first(), tap = (id) => at(id).click(), see = (t, timeout = 60_000) => p.getByText(t, { exact: false }).locator("visible=true").first().waitFor({ timeout }), right = () => p.locator("#right").innerText();
+p.setDefaultTimeout(60_000);
+const snap = async (n) => { await p.waitForTimeout(800); await p.screenshot({ path: `${shots}/390-second-${n}.png` }); log("screen", n); };
+process.on("uncaughtException", async (e) => (await p.screenshot({ path: shots + "/second-failed.png" }).catch(() => {}), console.error(e, problems.slice(0, 5)), process.exit(1)));
+await step("on");
+await p.goto(url);
+await see("Create your account");
+await signIn(p, privy);
+await tap("create");
+const [dl] = await Promise.all([p.waitForEvent("download"), tap("save-key")]);
+await dl.saveAs(keyFile);
+await p.locator('[data-test="key-input"]').setInputFiles(keyFile);
+await see("Your private account is ready");
+await tap("ready-next");
+await p.goto(url);
+await at("go-add").waitFor();
+await p.getByRole("button", { name: "Menu" }).click();
+await tap("tier");
+await tap("go-hide");
+await p.waitForTimeout(3000);
+await p.locator("#right #amount").fill("110000");
+await tap("hide-confirm");
+await see("Another account already took");
+await snap("warned");
+await tap("continue");
+await p.getByRole("heading", { name: "Hidden", exact: true }).waitFor({ timeout: 180_000 });
+log("hidden after the warning");
+await step("off");
+await p.goto(url);
+await at("bag").waitFor({ timeout: 120_000 });
+await tap("go-add");
+await p.locator("#right #amount").fill("0.1");
+await tap("deposit");
+await p.waitForTimeout(4000);
+if (/Another account already took/.test(await right())) await tap("continue");
+await see("Added to your account", 180_000);
+await p.goto(url);
+await at("bag").waitFor({ timeout: 120_000 });
+await tap("take");
+const all = async () => { await p.getByRole("button", { name: "Max" }).locator("visible=true").click(); if (/In 10 to 60/.test(await right())) await tap("timing"); await tap("take-confirm"); };
+await all();
+await p.waitForTimeout(4000);
+log("SAME WALLET:", (await right()).split("\n").filter(Boolean).slice(-6).join(" | "));
+await snap("no-ticket");
+if (await p.locator('[data-test="sign-in"]').count()) {
+  await tap("sign-in");
+  await p.waitForTimeout(5000);
+  log("AFTER SIGN IN:", (await right()).split("\n").filter(Boolean).slice(-6).join(" | "));
+  await snap("elsewhere");
+}
+// As the text says: another main wallet.
+await p.evaluate(() => globalThis.__switch(1));
+await p.goto(url);
+await at("balance").waitFor();
+await p.waitForTimeout(4000);
+await p.getByRole("button", { name: "Menu" }).click();
+await p.getByRole("button", { name: /^Connect/ }).locator("visible=true").first().click();
+await press(p);
+await p.waitForTimeout(6000);
+await p.goto(url);
+await at("balance").waitFor();
+await p.waitForTimeout(3000);
+await snap("other-wallet");
+log("connected:", (await p.locator("body").innerText()).split("\n").filter((x) => /Connect|switched/.test(x)).join(" | "));
+await tap("take");
+await all();
+await p.waitForTimeout(3000);
+if (await p.locator('[data-test="sign-in"]').count()) { await tap("sign-in"); await p.waitForTimeout(5000); await tap("take-confirm"); }
+await at("reveal").waitFor({ timeout: 300_000 });
+await p.waitForTimeout(5000);
+await snap("out");
+log("SECOND ACCOUNT: the coin is out with another main wallet. console:", problems.length, problems.slice(0, 3).join("; "));
+await b.close();
+process.exit(0);

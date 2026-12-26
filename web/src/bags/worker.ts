@@ -41,7 +41,7 @@ export class BagsDesk {
     return out;
   }
   /** The parts of a joint operation are not shown one by one. */
-  hidden = (o: Op) => (__ORDERS__ && o.kind === "limit") || o.kind === "hide" || o.kind === "take" || o.kind === "topup";
+  hidden = (o: Op) => (__ORDERS__ && o.kind === "limit") || (o.kind === "hide" && !(__SUPPLY__ && o.walletIndex === undefined)) || o.kind === "take" || o.kind === "topup";
   join(a: Account, o: Op, v: OpView, view: (o: Op) => OpView): OpView {
     if ("outs" in o && o.pays) {
       const take = a.operations.find((x) => x.id === o.pays);

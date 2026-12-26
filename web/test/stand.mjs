@@ -4,7 +4,7 @@
 import { origin } from "./origin.mjs";
 import { signIn as press } from "./wallet.mjs";
 
-export const LOCAL = "http://127.0.0.1:9481";
+export const LOCAL = process.env.ZQASH_TEST_SITE ?? "http://127.0.0.1:9481";
 /** What the browser may ask: the stand itself, and Privy with its own frame (a Cloudflare check, CSP reports to Datadog). */
 export const allowed = (host) => /^127\.0\.0\.1:/.test(host) || ["app.zqash.xyz", "auth.privy.io", "csp-report.browser-intake-datadoghq.com"].includes(host);
 export async function stand(playwright, chrome, engine = "chromium") {

@@ -38,10 +38,13 @@ const privyWindow = {
   buildEnd(e?: Error) { if (!e && process.env.VITE_LOGIN === "privy" && made.size < edits.length) throw new Error("the code of Privy has changed: look at privyWindow in vite.config.ts"); },
 };
 
+/** Without the update its worker and the code of its proofs would still be written next to the site, unused. */
+const noSupply = { name: "no-supply", enforce: "pre" as const, load: (id: string) => (id === root + "src/supply/worker.ts" ? "export class SupplyDesk {}" : null) };
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react(), mode === "production" && privyWindow, mode === "states" && states, { name: "social", transformIndexHtml: (h: string) => h.replace("<!--x-->", social) }],
+  plugins: [react(), mode === "production" && privyWindow, mode === "states" && states, !(process.env.VITE_BAGS === "1" && process.env.VITE_SUPPLY === "1") && noSupply, { name: "social", transformIndexHtml: (h: string) => h.replace("<!--x-->", social) }],
   resolve: { dedupe, alias },
-  define: { global: "globalThis", __DROPS__: JSON.stringify(process.env.VITE_DROPS === "1"), __BAGS__: JSON.stringify(process.env.VITE_BAGS === "1"), __ORDERS__: JSON.stringify(process.env.VITE_BAGS === "1" && process.env.VITE_ORDERS === "1") },
+  define: { global: "globalThis", __DROPS__: JSON.stringify(process.env.VITE_DROPS === "1"), __BAGS__: JSON.stringify(process.env.VITE_BAGS === "1"), __ORDERS__: JSON.stringify(process.env.VITE_BAGS === "1" && process.env.VITE_ORDERS === "1"), __SUPPLY__: JSON.stringify(process.env.VITE_BAGS === "1" && process.env.VITE_SUPPLY === "1") },
   build: {
     target: "es2023",
     sourcemap: false,
@@ -50,5 +53,5 @@ export default defineConfig(({ mode }) => ({
     rolldownOptions: { input: (mode === "probe" ? { probe: root + "test/probe.html" } : mode === "states" ? { states: root + "test/states.html" } : { main: root + "index.html" }) as Record<string, string> },
   },
   // Workers are separate: they have their own, stricter CSP (deploy/app.caddy).
-  worker: { format: "es", rolldownOptions: { output: { entryFileNames: "worker/[name]-[hash].js", chunkFileNames: "worker/[name]-[hash].js" } } },
+  worker: { format: "es", plugins: () => (process.env.VITE_BAGS === "1" && process.env.VITE_SUPPLY === "1" ? [] : [noSupply]), rolldownOptions: { output: { entryFileNames: "worker/[name]-[hash].js", chunkFileNames: "worker/[name]-[hash].js" } } },
 }));

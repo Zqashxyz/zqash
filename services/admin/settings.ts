@@ -28,7 +28,7 @@ export interface Settings {
   alerts: { relayerSol: number; fillerSol: number };
 }
 /** Hidden updates. New one: add its name here, turn it on in the admin panel. */
-export const FLAGS: readonly string[] = ["drops", "bags", "orders"];
+export const FLAGS: readonly string[] = ["drops", "bags", "orders", "supply"];
 
 export const DEFAULTS: Settings = {
   rev: 0,

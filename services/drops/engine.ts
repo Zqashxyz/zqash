@@ -9,13 +9,16 @@ import { readPool, type PoolView } from "../admin/pool-view.ts";
 import type { Settings } from "../admin/settings.ts";
 import { legacyTx } from "../src/tx.ts";
 import { curveAddress, readCurve } from "../tiers/pump.ts";
-import type { Book, Payout, Run } from "./book.ts";
+import { FLAG as SUPPLY } from "../hold/desk.ts";
+import { isDark, type Book, type Payout, type Run } from "./book.ts";
 import { CREATOR, type DropsControl } from "./control.ts";
 import type { DropsNet } from "./net.ts";
 import { leastPayout, makePlan, payoutGas, units, weigh, type Plan } from "./plan.ts";
 import type { Buyer } from "./swap.ts";
 
 export const FLAG = "drops";
+/** The tag of a hidden note changes this often, seconds: longer than between two drops, so one proof covers many snapshots. */
+const DARK_PERIOD = 7 * 86_400;
 const DAY = 86_400, PLAN_FRESH = 1800, PLAN_VALID = 7200, SWAP_GAS = 200_000n, MIN_SWAP = 50_000_000n;
 /** Less ZEC than this waits for more: units, about the same money as MIN_SWAP. */
 const MIN_ZEC = 500_000n;
@@ -47,6 +50,8 @@ export interface DropsOptions {
   now?: () => number;
   random?: (n: number) => number;
   log?: (message: string, extra?: Record<string, string | number | boolean>) => void;
+  /** Dark Supply: which state of the pool a snapshot belongs to. */
+  hold?: { countAt(rootSeq: bigint): Promise<number | null> };
   /** a power cut for tests */
   fault?: (point: string) => void;
 }
@@ -77,6 +82,8 @@ export class Drops {
   #till: Till | null = null;
   #incomeAt = 0;
   #planTry = 0;
+  /** tries of the snapshot that is due */
+  #late = 0;
   constructor(o: DropsOptions) {
     this.#o = o;
     this.#zec = mintOf(o.pool, ZEC);
@@ -164,10 +171,25 @@ export class Drops {
       return;
     }
     if (saved[1]! < 0 || now < saved[1]!) return;
-    const holders = book.holders().filter((h) => h.active), m = await this.#o.mint(s.token.ca), usd = await this.#o.price(s), program = new PublicKey(m.program), amounts = new Map<string, bigint>();
-    const list = await net.accounts(holders.map((h) => getAssociatedTokenAddressSync(new PublicKey(s.token.ca), new PublicKey(h.wallet), true, program)));
+    const holders = book.holders().filter((h) => h.active && !isDark(h.wallet)), m = await this.#o.mint(s.token.ca), usd = await this.#o.price(s), program = new PublicKey(m.program), amounts = new Map<string, bigint>();
+    const atas = holders.map((h) => getAssociatedTokenAddressSync(new PublicKey(s.token.ca), new PublicKey(h.wallet), true, program)), dark = this.#o.hold && s.flags[SUPPLY] === "on" ? this.#o.hold : null;
+    // With every hundred accounts comes the tree of the pool, from the same moment. The same tree everywhere: no token is on a wallet and hidden at once.
+    const list: Awaited<ReturnType<DropsNet["accounts"]>> = [], seqs = new Set<bigint>();
+    for (let i = 0; i === 0 || i < atas.length; i += 99) {
+      const [tree, ...part] = await net.accounts([this.#o.pool.tree, ...atas.slice(i, i + 99)]);
+      if (tree) seqs.add(view(tree.data).getBigUint64(48, true));
+      list.push(...part);
+    }
     holders.forEach((h, i) => amounts.set(h.wallet, list[i]?.owner === m.program ? view(list[i]!.data).getBigUint64(64, true) : 0n));
-    book.addSnap(now, usd, amounts);
+    let point: { count: number; period: number } | undefined;
+    if (dark) {
+      const count = seqs.size === 1 ? await dark.countAt([...seqs][0]!).catch(() => null) : null;
+      // Somebody used the pool right now or the pool data is late: once more in a moment. It does not get better: the snapshot is taken for open balances only.
+      if (count === null && ++this.#late < 10) return;
+      if (count !== null) point = { count, period: Math.floor(now / DARK_PERIOD) };
+    }
+    this.#late = 0;
+    book.addSnap(now, usd, amounts, point);
     book.set("snap", [slot, -1, part].join("/"));
   }
   /** Never holders: our wallets, the creator, everything from the list in the admin panel. The curve and the pools can not sign up at all, they have no key. */

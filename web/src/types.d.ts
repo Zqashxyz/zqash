@@ -4,3 +4,4 @@ declare module "*/prover.mjs" {
 declare const __DROPS__: boolean;
 declare const __BAGS__: boolean;
 declare const __ORDERS__: boolean;
+declare const __SUPPLY__: boolean;

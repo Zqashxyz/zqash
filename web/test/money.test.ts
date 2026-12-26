@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { registerHooks } from "node:module";
 // Node requires with { type: "json" }, the bundler does not.
 registerHooks({ load: (url, c, next) => (url.endsWith(".json") ? next(url, { ...c, importAttributes: { type: "json" } }) : next(url, c)) });
-(globalThis as any).__BAGS__ = (globalThis as any).__ORDERS__ = true;
+(globalThis as any).__BAGS__ = (globalThis as any).__ORDERS__ = (globalThis as any).__SUPPLY__ = true;
 const { format, parse, suggest, randomDelay } = await import("../src/lib/money.ts");
 const { problemOf } = await import("../src/worker/problem.ts");
 const S = (x: string) => parse(x, 1)!;

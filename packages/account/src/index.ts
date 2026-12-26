@@ -3,6 +3,7 @@ export * from "./bags.ts";
 export * from "./codec.ts";
 export * from "./drops.ts";
 export * from "./events.ts";
+export * from "./hold.ts";
 export * from "./keys.ts";
 export * from "./ledger.ts";
 export * from "./limits.ts";

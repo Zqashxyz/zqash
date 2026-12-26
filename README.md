@@ -48,6 +48,7 @@ What makes it work:
 - **The relayer cannot change anything.** Address, amount and fee are bound by the proof.
 - **Hidden bags.** A coin bought on a fresh wallet can be hidden unsold and taken out later to another fresh wallet. Only plain coins are accepted: no mint or freeze authority, no transfer fee, no hook.
 - **Dark orders.** Set a target for a hidden coin and close the tab. The program refuses a sale below the target. The target is not visible on the chain until its part is sold.
+- **Dark Supply.** $ZQASH can be hidden from the main wallet and still counts for a tier and for drops. The browser proves that at least the amount of the tier is hidden and unspent, not the exact amount. Our service checks this proof, it does not go to Solana and the program on mainnet is the same as before.
 - **ZEC and SOL.** A ZEC balance can pay out as a wallet that holds SOL. If the swap does not meet your minimum in time, the ZEC returns to the hidden balance.
 
 ### What is quantum-safe and what is not

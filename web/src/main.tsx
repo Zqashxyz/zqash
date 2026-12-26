@@ -5,6 +5,8 @@ import { AppError, client, finishNow, getView, subscribe } from "./client.ts";
 import type { Problem, View } from "./protocol.ts";
 import { Take } from "./bags/ui.tsx";
 import { Order } from "./orders/ui.tsx";
+import { HideTokens, Supply } from "./supply/ui.tsx";
+import { supplyOf } from "./supply/types.ts";
 import { ordersOn } from "./orders/types.ts";
 import { DROPS, FLAG } from "./drops/types.ts";
 import type { Go, Nav } from "./lib/nav.ts";
@@ -181,7 +183,7 @@ function Inside({ v, main: { current: main, ...state }, nav, panel, phone, go, c
       case "wallets": return <Wallets v={v} go={go} sel={nav.sel} det={nav.det} phone={phone} back={() => show({ page: "wallets" })} />;
       case "history": return <History v={v} go={go} />;
       case "key": return <Key sure={!!nav.sure} ask={(sure) => show({ page: "key", sure }, true)} />;
-      case "tiers": return <Suspense><Tiers t={t!} main={main} />{phone && <div style={{ marginTop: 12 }}><Buy t={t!} main={main} onConnect={go.connect} /></div>}</Suspense>;
+      case "tiers": return <Suspense>{__SUPPLY__ && supplyOf(v) && <Supply v={v} s={supplyOf(v)!} go={go} />}<Tiers t={t!} main={main} dark={supplyOf(v)?.tier} />{phone && <div style={{ marginTop: 12 }}><Buy t={t!} main={main} onConnect={go.connect} /></div>}</Suspense>;
       case "drops": return Drops && <Suspense><Drops v={v} main={main} go={go} /></Suspense>;
       default: return <Home v={v} go={go} max={max} covered={covered} cover={cover} />;
     }
@@ -204,6 +206,7 @@ function Inside({ v, main: { current: main, ...state }, nav, panel, phone, go, c
         if (__ORDERS__ && b) return <Order key={b.asset} v={v} b={b} back={go.close} go={go} onStart={go.op} />;
         break;
       }
+      case "hide": if (__SUPPLY__ && supplyOf(v)) return <HideTokens v={v} s={supplyOf(v)!} main={main} back={go.close} onConnect={go.connect} onStart={onDeposit} />; break;
       case "connect": return <Panel id="connect" title="Connect your wallet" back={() => history.back()}><p className="txt">Use the Solana wallet you add funds from.</p><WalletList state={{ current: main, ...state }} done={() => history.back()} /></Panel>;
     }
     if (!panel && page === "tiers") return <Suspense><Buy t={t!} main={main} onConnect={go.connect} /></Suspense>;

@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGE
 CREATE TABLE IF NOT EXISTS shares (run INTEGER NOT NULL, wallet TEXT NOT NULL, weight TEXT NOT NULL, PRIMARY KEY (run, wallet)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS payouts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, state TEXT NOT NULL, wallet TEXT, address TEXT, amount INTEGER NOT NULL, fee INTEGER NOT NULL, number TEXT, ct BLOB, since INTEGER, raw BLOB, sig TEXT, last INTEGER, attempts INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS income (sig TEXT NOT NULL, asset INTEGER NOT NULL, at INTEGER NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (sig, asset)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS points (snap INTEGER PRIMARY KEY, count INTEGER NOT NULL, period INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS dark (snap INTEGER NOT NULL, tag TEXT NOT NULL, address TEXT NOT NULL, PRIMARY KEY (snap, tag)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
 `;
 export interface Holder {
@@ -58,6 +60,14 @@ export interface Payout {
   sig: string | null;
   last: number;
   attempts: number;
+}
+/** Holders of hidden tokens have no wallet here, only a drop address. A wallet is never this long. */
+export const isDark = (wallet: string) => wallet.length > 44;
+/** The pool at the moment of a snapshot: hidden tokens are proved for this very state. */
+export interface SnapPoint {
+  id: number;
+  count: number;
+  period: number;
 }
 const DAY = 86_400, big = (x: unknown) => BigInt(x as number), bytes = (x: unknown) => (x ? new Uint8Array(x as Uint8Array) : null);
 
@@ -113,12 +123,14 @@ export class Book {
     });
   }
   /** Somebody who left and is owed nothing leaves no trace. */
-  #forget = () => void this.#run("DELETE FROM holders WHERE active = 0 AND owed = 0 AND wallet NOT IN (SELECT wallet FROM payouts WHERE state = 'open') AND wallet NOT IN (SELECT wallet FROM shares)");
+  #forget = () => void this.#run("DELETE FROM holders WHERE (active = 0 OR (length(wallet) > 44 AND wallet NOT IN (SELECT a.wallet FROM amounts a JOIN snaps s ON s.id = a.snap WHERE s.run IS NULL))) AND owed = 0 AND wallet NOT IN (SELECT wallet FROM payouts WHERE state = 'open') AND wallet NOT IN (SELECT wallet FROM shares)");
 
   // Snapshots
-  addSnap(at: number, usd: number, amounts: Map<string, bigint>) {
+  addSnap(at: number, usd: number, amounts: Map<string, bigint>, point?: { count: number; period: number }) {
     this.atomic(() => {
       const id = this.#run("INSERT INTO snaps (at, usd) VALUES (?, ?)", at, usd).lastInsertRowid;
+      if (point) this.#run("INSERT INTO points VALUES (?, ?, ?)", id, point.count, point.period);
+      for (const t of ["dark", "points"]) this.#run(`DELETE FROM ${t} WHERE snap IN (SELECT id FROM snaps WHERE at < ?1 OR run IS NOT NULL)`, at - 30 * DAY);
       for (const [w, a] of amounts) if (a > 0n) this.#run("INSERT INTO amounts VALUES (?, ?, ?)", id, w, a);
       // Old ones are not needed for anything.
       this.#run("DELETE FROM amounts WHERE snap IN (SELECT id FROM snaps WHERE at < ?1 OR run IS NOT NULL)", at - 30 * DAY);
@@ -128,6 +140,27 @@ export class Book {
   /** Taken after the last drop. */
   freshSnaps = (): Snap[] => this.#all("SELECT id, at, usd FROM snaps WHERE run IS NULL ORDER BY id");
   amounts = (): { snap: number; wallet: string; amount: bigint }[] => this.#all("SELECT a.* FROM amounts a JOIN snaps s ON s.id = a.snap WHERE s.run IS NULL").map((r) => ({ ...r, amount: big(r.amount) }));
+
+  // Hidden tokens
+  /** Snapshots since the last drop that hidden tokens can still be proved for. */
+  points = (): SnapPoint[] => this.#all("SELECT p.snap id, p.count, p.period FROM points p JOIN snaps s ON s.id = p.snap WHERE s.run IS NULL ORDER BY p.snap").map((r) => ({ ...r }));
+  /**
+   * A checked proof: the notes behind these tags lay hidden at every snapshot from `first` to `last`. false: one of the notes is already counted for somebody else.
+   * A second proof of the same address does not add up with the first one, the larger of the two stays.
+   */
+  claim(address: string, first: number, last: number, tags: string[], least: bigint, now: number): boolean {
+    return this.atomic(() => {
+      const snaps = this.points().filter((p) => p.id >= first && p.id <= last);
+      for (const s of snaps) for (const t of tags) if (this.#one("SELECT 1 x FROM dark WHERE snap = ? AND tag = ? AND address <> ?", s.id, t, address)) return false;
+      this.join(address, address, now);
+      for (const s of snaps) {
+        for (const t of tags) this.#run("INSERT OR IGNORE INTO dark VALUES (?, ?, ?)", s.id, t, address);
+        this.#run("INSERT INTO amounts VALUES (?1, ?2, ?3) ON CONFLICT (snap, wallet) DO UPDATE SET amount = max(amount, ?3)", s.id, address, least);
+      }
+      return true;
+    });
+  }
+  counted = (address: string): number[] => this.#all("SELECT a.snap FROM amounts a JOIN snaps s ON s.id = a.snap WHERE s.run IS NULL AND a.wallet = ? ORDER BY a.snap", address).map((r) => r.snap as number);
 
   // Swap
   startRun(at: number, lamports: bigint, zec: bigint, expected: bigint, weights: Map<string, bigint>, snaps: number[]) {
