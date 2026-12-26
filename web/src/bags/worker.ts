@@ -80,7 +80,7 @@ export class BagsDesk {
       const m = rest[i], key = new PublicKey(mint), record = readBag(rest[mints.length + i], pool), l = m && coinLabel(m.data);
       const label = { mint, decimals: m?.data[44] ?? 0, symbol: l?.symbol || mint.slice(0, 4), name: l?.name ?? "" };
       this.#seen.set(mint, label);
-      out.push({ ...label, amount: sums.get(mint)!, plain: !!plainCoin(m, key), open: rules.open, others: (record && coins.known(a)[record.number]?.others.length) || 0, cost: rules.fee + (record ? 0n : BigInt(rent)) });
+      out.push({ ...label, amount: sums.get(mint)!, plain: !!plainCoin(m, key), open: rules.open, others: record ? coins.strangers(a, record.number) : 0, cost: rules.fee + (record ? 0n : BigInt(rent)) });
     });
     return out;
   }

@@ -18,6 +18,7 @@ const impl: Record<string, (...a: any[]) => unknown> = {
   quote: (n: bigint) => (n * 26n * 99n) / 100n,
   mainBalance: () => ({ 1: S("14.2"), 2: 210_000_000n }),
   inspect: (i: number) => { const w = view!.wallets.find((x) => x.index === i)!; return { sol: w.balance ?? w.issued, extra: 0n, tokens: i === 2 ? [{ mint: "x", amount: 1n }] : [] }; },
+  coinsOn: () => (s.coin === undefined ? [] : [{ mint: MAIN, symbol: "ZQASH", name: "Zqash", decimals: 6, amount: 44_475_814_521n, plain: true, open: true, others: s.coin, cost: 1_000_000n }]),
   trace: () => ({ transactions: 1, addresses: 12, fromPool: true, mains: [MAIN], found: !!s.found }),
   sign: () => never,
   issue: () => { throw new AppError("no-ticket"); },

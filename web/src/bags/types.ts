@@ -19,7 +19,7 @@ export interface BagView extends CoinLabel {
   max: bigint;
   /** dollars per whole coin, absent when nobody knows */
   usd?: number;
-  /** how many times the coin was hidden in total, how many of them by this account, and how many different wallets of other people did it */
+  /** how many times the coin was hidden in total, how many of them by this account, and how many different wallets of other people did it, 0 when nothing in the vault is theirs any more */
   deposits: number;
   mine: number;
   others: number;
@@ -31,7 +31,7 @@ export interface WalletCoin extends CoinLabel {
   plain: boolean;
   /** false: the program takes no coins at all right now */
   open: boolean;
-  /** wallets of other people that hid the same coin */
+  /** wallets of other people that hid the same coin, 0 when nothing in the vault is theirs any more */
   others: number;
   /** what hiding it costs, lamports */
   cost: bigint;

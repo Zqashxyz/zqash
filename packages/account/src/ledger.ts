@@ -73,6 +73,8 @@ export interface CoinCrowd extends CoinInfo {
   mine: number;
   /** different wallets of other people, no more than CROWD: beyond that the exact number changes nothing */
   others: string[];
+  /** how much of the coin the vault holds now, counted from the same events. Absent: not known */
+  held?: bigint;
 }
 export const CROWD = 100;
 /** Everything the account learns from public pool data. The same on any device with the same key. */
@@ -84,6 +86,10 @@ export interface Ledger {
   /** The same for coins (bags.ts). */
   coinCursor?: number;
   coins?: Record<number, CoinCrowd>;
+  /** The same for what the vaults of the coins hold. */
+  heldCursor?: number;
+  /** Coins of every open dark order, by nf1: a sale does not say which coin it was. */
+  selling?: Record<string, { asset: number; left: bigint }>;
   /** The same for dark orders. */
   limitCursor?: number;
   limits?: Limit[];
@@ -98,6 +104,13 @@ export interface Ledger {
 }
 export const emptyLedger = (): Ledger => ({ cursor: 0, dropCursor: 0, leaves: 0, rootSeq: 0n, notes: [], wallets: [], history: [], orders: {} });
 export class SyncError extends Error {}
+/** Wallets of other people that hid the coin, 0 when nothing in its vault belongs to others: whoever has left does not help to hide. Coins in our own open orders are ours. */
+export function strangers(l: Ledger, asset: number): number {
+  const c = l.coins?.[asset];
+  if (!c || c.held === undefined) return c?.others.length ?? 0;
+  const mine = l.notes.reduce((a, n) => (n.asset === asset && !n.spent ? a + n.amount : a), 0n), selling = (l.limits ?? []).reduce((a, o) => (o.asset === asset ? a + (l.selling?.[o.nf1]?.left ?? 0n) : a), 0n);
+  return c.held > mine + selling ? c.others.length : 0;
+}
 
 /** What an event means for the account. Operations use it to see that their step went through. */
 export type Fact =
@@ -127,7 +140,7 @@ export class Scanner {
       this.#leaves(l, tree, e);
       this.#read(l, s, facts);
       l.dropCursor = ++l.cursor;
-      if (BAGS) l.coinCursor = l.cursor;
+      if (BAGS) l.coinCursor = l.heldCursor = l.cursor;
       if (ORDERS) l.limitCursor = l.cursor;
       if (SUPPLY) l.darkCursor = l.cursor;
     }
@@ -168,17 +181,30 @@ export class Scanner {
     else if (c.others.length < CROWD && !c.others.includes(id)) c.others.push(id);
   }
 
+  /** The coins of an order stay in the vault until a part is sold. */
+  #vault(l: Ledger, e: PoolEvent) {
+    const move = (asset: number, by: bigint) => { const c = l.coins?.[asset]; if (c) c.held = (c.held ?? 0n) + by; };
+    if (e.type === "deposit") return move(e.asset, e.amount);
+    if (e.type === "transact") return e.asset < FIRST_WIDE ? undefined : e.limit ? void ((l.selling ??= {})[hex(e.nf1)] = { asset: e.asset, left: e.amount }) : move(e.asset, -e.amount - e.fee);
+    if (e.type !== "sold" && e.type !== "closed") return;
+    const nf1 = hex(e.nf1), o = l.selling?.[nf1];
+    if (!o) return;
+    if (e.type === "sold") (move(o.asset, -e.amountIn), (o.left -= e.amountIn));
+    if (e.type === "closed" || !o.left) delete l.selling![nf1];
+  }
+
   #read(l: Ledger, s: SeenEvent, facts: Fact[]) {
     const e = s.event, meta = { signature: s.signature, time: s.time };
     if (e.type === "deposit") {
       const n = this.#open(e.ct), mine = this.#add(l, n, e.asset, e.amount, e.index, e.cm), address = base58.encode(e.depositor);
-      if (BAGS) this.#crowd(l, e, address, mine);
+      if (BAGS) (this.#crowd(l, e, address, mine), this.#vault(l, e));
       if (!mine) return this.#addDrop(l, s, e);
       const w = l.wallets.find((x) => x.address === address);
       l.history.push({ type: BAGS && e.asset >= FIRST_WIDE ? "hide" : w ? "return" : "deposit", asset: e.asset, amount: e.amount, fee: e.fee, address, ...(w && { walletIndex: w.index }), ...meta });
       facts.push({ type: "deposited", number: n!.number, asset: e.asset, amount: e.amount, signature: s.signature });
       return;
     }
+    if (BAGS) this.#vault(l, e);
     if (e.type === "transact") return this.#transact(l, e, meta, facts);
     if (ORDERS && (e.type === "sold" || e.type === "closed")) return this.#limit(l, e, meta);
     const nf1 = hex(e.nf1), o = l.orders[nf1];

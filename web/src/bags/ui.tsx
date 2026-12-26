@@ -36,10 +36,10 @@ export function Bags({ v, go }: { v: View; go: Go }) {
 
 const Crowd = ({ b }: { b: BagView }) => b.others === 0
   ? <p className="note" role="status" data-test="alone">Only you have hidden {b.symbol} here. Anyone can match what went in with what comes out, and waiting doesn’t help. To break the link, sell it and send the SOL back.</p>
-  : <p className="note" role="status" data-test="crowd">{people(b.others)} hid {b.symbol} too. The more of them, the harder it is to tell which one is you.{b.others < 5 && " So far there are few, so a match is still easy to guess."}</p>;
+  : <p className="note" role="status" data-test="crowd">{people(b.others)} {b.others === 1 ? "has" : "have"} hidden {b.symbol} here. {b.others === 1 ? "It" : "Some"} may have taken it out already. The more of them, the harder it is to tell which one is you.{b.others < 5 && " So far there are few, so a match is still easy to guess."}</p>;
 
 export function Take({ v, b, main, back, go, onStart }: { v: View; b: BagView; main: MainWallet | null; back(): void; go: Go; onStart(id: string): void }) {
-  const [text, setText] = useState(""), [now, setNow] = useState(b.others === 0), [signIn, setSignIn] = useState(false);
+  const [text, setText] = useState(""), [picked, setNow] = useState<boolean>(), now = picked ?? b.others === 0, [signIn, setSignIn] = useState(false);
   const n = parse(text, b.asset), error = amountError(n, b.asset, 1n, b.max, `You can take up to ${money(b.max, b.asset)} at once.`), t = v.terms, full = !!t && t.active >= t.wallets;
   const same = n !== null && n > 0n && v.history.some((h) => h.type === "hide" && h.asset === b.asset && h.amount === n), fee = v.takeFee, poor = fee !== undefined && v.balance[1]!.available < GAS + fee;
   const parts = b.available > b.max;
@@ -95,7 +95,7 @@ export function CoinChoice({ coins: { list, hide, flip } }: { coins: ReturnType<
       })}</div>
       {hide.length > 0 && <>
         <div className="rows" style={{ padding: "0 4px" }}><Row k="Fee for hiding" v={money(cost, 1)} /></div>
-        <p className="hint" data-test="hide-hint">{hide.some((c) => !c.others) ? `Nobody else has hidden ${hide.filter((c) => !c.others).map((c) => c.symbol).join(", ")} yet. Until someone does, taking it out can be matched to this wallet.` : "The coin and the amount are public. Which wallet it goes to later is not."}</p>
+        <p className="hint" data-test="hide-hint">{hide.some((c) => !c.others) ? `Nobody else has ${hide.filter((c) => !c.others).map((c) => c.symbol).join(", ")} hidden here right now. Until someone does, taking it out can be matched to this wallet.` : "The coin and the amount are public. Which wallet it goes to later is not."}</p>
       </>}
       {left > 0 && <p className="note" role="status">{left === 1 ? "1 coin stays" : `${left} coins stay`} on this wallet. Sell what you don’t want to leave.</p>}
     </>

@@ -73,7 +73,7 @@ await tap("go-back");
 await p.locator('[data-test="coin-choice"][data-on="true"]').waitFor();
 assert.equal(await p.locator('[data-test="coin-choice"]').count(), 2, "the good coin and the taxed one");
 assert.equal(await p.locator('[data-test="coin-choice"][data-on="true"]').count(), 1, "the taxed coin is not chosen");
-await see("Nobody else has hidden");
+await see("Nobody else has");
 await snap("send-back-with-coin");
 await tap("send-back-confirm");
 await p.waitForTimeout(1500);

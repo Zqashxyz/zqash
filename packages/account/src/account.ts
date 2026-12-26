@@ -8,7 +8,7 @@ import { SealedStore, decode, encode, type Store } from "./codec.ts";
 import { dropAddress, dropRho } from "./drops.ts";
 import type { LimitTerms, OrderTerms } from "./events.ts";
 import { AccountKey, cancelSecret, importKeyFile, type FreshWallet, type Scope } from "./keys.ts";
-import { Scanner, emptyLedger, type CoinCrowd, type Fact, type Ledger, type Limit, type OwnNote } from "./ledger.ts";
+import { Scanner, emptyLedger, strangers, type CoinCrowd, type Fact, type Ledger, type Limit, type OwnNote } from "./ledger.ts";
 import { MAX_ORDER_LIFE, MAX_PARTS, limitTargets, makeLimit, type LimitPart, type LimitSecret } from "./limits.ts";
 import { NoteKind, SOL, commitment, deriveNote, encryptNote, nullifier, randomNoteNumber } from "./note.ts";
 import type { MainWallet, Ports, QueuePlace } from "./ports.ts";
@@ -116,13 +116,13 @@ export const TAKE_GAS = 10_000_000n;
 const TOPUP = 5_000_000n;
 /** Less than this the pool does not take in. */
 const MIN_SOL_IN = 1_000_000n;
-export interface CoinHolding extends Omit<CoinCrowd, "others"> {
+export interface CoinHolding extends Omit<CoinCrowd, "others" | "held"> {
   asset: number;
   total: bigint;
   available: bigint;
   /** One operation spends two notes, coins are not merged: no more than this at once. */
   max: bigint;
-  /** different wallets of other people that hid this coin, up to CROWD */
+  /** different wallets of other people that hid this coin, up to CROWD. 0 when they have taken all of it out */
   others: number;
 }
 const isSpend = (o: Op): o is SpendOp => "outs" in o;
@@ -150,6 +150,8 @@ export interface AccountOptions {
 export let coins: {
   /** Every coin of the pool by its number. */
   known(a: Account): Readonly<Record<number, CoinCrowd>>;
+  /** The same number as `others` in the list, for a coin that is not in the account too. */
+  strangers(a: Account, asset: number): number;
   /** Coins in the account and how well each of them hides. */
   list(a: Account): CoinHolding[];
   /** A coin to a new wallet, with SOL for selling it there. Two requests to the relayer, both can be left with it: the tab may close. Returns the issue. */
@@ -192,13 +194,14 @@ export class Account {
   static {
     if (BAGS) coins = {
       known: (a) => a.#s.ledger.coins ?? {},
+      strangers: (a, asset) => strangers(a.#s.ledger, asset),
       list(a) {
         const taken = a.#reserved();
-        return Object.entries(a.#s.ledger.coins ?? {}).flatMap(([k, c]) => {
+        return Object.entries(a.#s.ledger.coins ?? {}).flatMap(([k, { held: _, ...c }]) => {
           const asset = Number(k), b = a.balance(asset);
           if (!b.total) return [];
           const free = a.#unspent(asset).filter((n) => !taken.has(n.index)).map((n) => n.amount).sort((x, y) => (x < y ? 1 : -1));
-          return [{ ...c, asset, ...b, max: (free[0] ?? 0n) + (free[1] ?? 0n), others: c.others.length }];
+          return [{ ...c, asset, ...b, max: (free[0] ?? 0n) + (free[1] ?? 0n), others: strangers(a.#s.ledger, asset) }];
         });
       },
       hideFrom: (a, mint, amount, from) => a.#add(() => {
@@ -517,7 +520,7 @@ export class Account {
   async #sync() {
     // An older version of the site read a part of the events and could not see drops in them: we read everything once more.
     // The same about coins and dark orders.
-    const again = this.#s.ledger.dropCursor !== this.#s.ledger.cursor || (BAGS && this.#s.ledger.coinCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0) || (ORDERS && this.#s.ledger.limitCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0) || (SUPPLY && this.#s.ledger.darkCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0);
+    const again = this.#s.ledger.dropCursor !== this.#s.ledger.cursor || (BAGS && (this.#s.ledger.coinCursor !== this.#s.ledger.cursor || this.#s.ledger.heldCursor !== this.#s.ledger.cursor) && this.#s.ledger.cursor > 0) || (ORDERS && this.#s.ledger.limitCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0) || (SUPPLY && this.#s.ledger.darkCursor !== this.#s.ledger.cursor && this.#s.ledger.cursor > 0);
     const events = await this.#o.ports.feed.events(again ? 0 : this.#s.ledger.cursor);
     if (!events.length || (again && events.length < this.#s.ledger.cursor)) return;
     let facts: Fact[];

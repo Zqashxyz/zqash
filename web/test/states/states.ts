@@ -20,6 +20,8 @@ export interface State {
   key?: Problem;
   /** what the driver does after opening: selector and text, or a click */
   acts?: [string, string?][];
+  /** a coin on the wallet that goes back: how many other people hide it */
+  coin?: number;
 }
 export const S = (x: string) => parse(x, 1)!, Z = (x: string) => parse(x, 2)!;
 export const MAIN = "38xAPcdYa5WBw1Af1Sz83xpUzHcWaks11EehmNRqDPPb";
@@ -97,14 +99,14 @@ const back = (list: string[], before?: string): Make => home({}, (v) => {
 });
 /** Hidden coins: amounts that are not round, one of them small. */
 const COINS = { 300: { symbol: "ZQASH", decimals: 6 }, 301: { symbol: "TINY", decimals: 6 } };
-const bags = (nav: Partial<Nav> = {}, acts: State["acts"] = []): Make => home(nav, (v) => {
+const bags = (nav: Partial<Nav> = {}, acts: State["acts"] = [], others = 8, coin?: number): Make => home(nav, (v) => {
   learn(COINS);
-  const bag = (asset: 300 | 301, amount: bigint, usd: number) => ({ asset, ...COINS[asset], name: COINS[asset].symbol, mint: W[9]!, total: amount, available: amount, max: amount, usd, deposits: 9, mine: 1, others: 8 });
+  const bag = (asset: 300 | 301, amount: bigint, usd: number) => ({ asset, ...COINS[asset], name: COINS[asset].symbol, mint: W[9]!, total: amount, available: amount, max: amount, usd, deposits: 9, mine: 1, others });
   Object.assign(v, { bags: [bag(300, 1_234_567_891_234n, 0.0042), bag(301, 98_700n, 912)], takeFee: S("0.001"), orderFee: S("0.0011"), orderMin: S("0.05"), solUsd: 190, market: { open: true, room: S("40") } });
   if (__ORDERS__) Object.assign(v, { orders: [{ id: "o1", asset: 300, amount: 1_234_567_891_234n, deadline: now() + 400_000, time: now() - 900, state: "open", cancelling: false, parts: [{ amount: 617_283_945_617n, minOut: S("12.3456"), got: S("12.45671"), signature: TX.issue }, { amount: 617_283_945_617n, minOut: S("23.4567") }] }] });
   v.terms!.flags = ["bags", "orders"];
   v.history.unshift({ ...v.history[0]!, type: "hide" as never, asset: 300, amount: 1_234_567_891_234n, time: at(24, 20, 1) }, { ...v.history[0]!, type: "hide" as never, asset: 301, amount: 98_700n, time: at(24, 20, 0) });
-}, { acts });
+}, { acts, ...(coin !== undefined && { coin }) });
 /** Dark Supply on the Tiers page: nobody yet, a tier, a tier that waits for its wallets, hiding. */
 const supply = (kind: "none" | "tier" | "waits", nav: Partial<Nav> = {}, acts: State["acts"] = [], main = true): Make => home({ page: "tiers", ...nav }, (v) => {
   token(v);
@@ -123,6 +125,8 @@ export const states: Record<string, Make> = {
   start: start(), wait: start({ wallet: "hang", acts: [PHANTOM] }), connected: start({}, true), making: start({ acts: [['[data-test="create"]']] }, true), error: start({ wallet: "deny", acts: [PHANTOM] }), "no-wallet": start({ wallets: ["Phantom", "Solflare"] }), more: start({ wallets: ["Phantom", "Solflare"], acts: [['[data-test="more-wallets"]']] }),
   "key-wrong": start({ key: "not-a-key", acts: [[KEY, "hello"], OPEN] }), "key-damaged": start({ key: "damaged", acts: [[KEY, "zq1q8f3m"], OPEN] }), "key-password": start({ key: "password-needed", acts: [FILE] }), "key-password-wrong": start({ key: "password-needed", acts: [FILE, ['[data-test="key-password"]', "qwerty"], OPEN] }),
   "save-1": saving([]), "save-password": saving([['[data-test="add-password"]']]), "save-2": saving([SAVE]), "save-2-paste": saving([SAVE, ['[data-test="key-paste"]']]), "save-2-wrong": saving([SAVE, FILE]), ready: () => ({ view: empty(), main: true, nav: { page: "home", start: "ready" } }), boot: start({ boot: "never" }), blocked: start({ boot: "fail" }),
+  // The same forms when nobody else hides the coin, one, a few. "bag-hide": the wallet that goes back has the coin.
+  ...Object.fromEntries([0, 1, 3].flatMap((n) => [[`bag-take-${n}`, bags({ panel: { at: "take", asset: 300 } as never }, [["#amount", "9999999"]], n)], [`bag-order-${n}`, bags({ panel: { at: "order", asset: 300 } as never }, [], n)], [`bag-hide-${n}`, bags({ panel: { at: "confirm", index: 3 } }, [], n, n)]])),
   "home-bags": bags(), "bag-take": bags({ panel: { at: "take", asset: 300 } as never }, [[AMOUNT, "9999999"]]), "bag-order": bags({ panel: { at: "order", asset: 300 } as never }), home: home(), "home-small": back(["0.0987"]), "home-mid": back(["12.3456"]), "home-long": back(["1234.5678"]), "home-longest": back(["1234.56789", "1034.56789", "2234.12345"], "0.0987"), "home-new": () => ({ view: empty(), main: true, nav: { page: "home" } }), "home-hidden": home({}, undefined, { acts: [[".eyeb"]] }), "home-loading": () => ({ view: { ...empty(), synced: false }, main: true, nav: { page: "home" } }), "home-offline": home({}, (v) => void (v.online = false)),
   add: home({ panel: { at: "add" } }, undefined, { acts: [[AMOUNT, "2"]] }), "add-error": home({ panel: { at: "add" } }, undefined, { acts: [[AMOUNT, "40"]] }), "add-connect": home({ panel: { at: "add" } }, undefined, { main: false, acts: [[AMOUNT, "1"]] }),
   "issue-zec": home({ panel: { at: "issue" } }, undefined, { acts: [[ZEC], [AMOUNT, "0.5"]] }), "issue-error": home({ panel: { at: "issue" } }, undefined, { acts: [[AMOUNT, "25"]] }), "issue-min": home({ panel: { at: "issue" } }, undefined, { acts: [[AMOUNT, "0.01"]] }),

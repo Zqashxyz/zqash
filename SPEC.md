@@ -300,7 +300,7 @@ The fee of BagDeposit is flat, in SOL, on top of the coin and goes to `fees` of 
 
 **Limits, said plainly.**
 
-- The coin, the amount and the wallet are public at the entrance and at the exit, as with SOL. What is hidden is which entrance an exit belongs to. If one person hid the coin, there is nothing to hide among: the app says so, and shows how many different wallets of others hid it.
+- The coin, the amount and the wallet are public at the entrance and at the exit, as with SOL. What is hidden is which entrance an exit belongs to. If one person hid the coin, there is nothing to hide among: the app says so, and shows how many different wallets of others hid it. When nothing in the vault belongs to others any more, that number is 0: whoever has left does not help to hide.
 - Coins are not merged automatically: one exit takes at most two notes.
 - Names and prices come in one file for everybody. The name of a coin is written by its maker, so the address is always shown.
 
