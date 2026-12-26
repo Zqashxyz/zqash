@@ -1,9 +1,14 @@
 // Every screen of the app as data. Amounts agree with each other: the balance follows from the history. Addresses and signatures are real ones from devnet.
 import { learn, parse } from "../../src/lib/money.ts";
 import type { Nav } from "../../src/lib/nav.ts";
+import type { PerpView } from "../../src/perps/types.ts";
 import type { HistoryView, OpView, Problem, View, WalletView } from "../../src/protocol.ts";
 
 export interface State {
+  /** perps are not for this country */
+  closed?: boolean;
+  /** GUM is asked about a wallet and says nothing yet, or cannot be asked */
+  look?: "hang" | "fail";
   /** Jupiter does not know the coin yet */
   noRoute?: boolean;
   view: View | null;
@@ -107,6 +112,14 @@ const bags = (nav: Partial<Nav> = {}, acts: State["acts"] = [], others = 8, coin
   v.terms!.flags = ["bags", "orders"];
   v.history.unshift({ ...v.history[0]!, type: "hide" as never, asset: 300, amount: 1_234_567_891_234n, time: at(24, 20, 1) }, { ...v.history[0]!, type: "hide" as never, asset: 301, amount: 98_700n, time: at(24, 20, 0) });
 }, { acts, ...(coin !== undefined && { coin }) });
+/** A trade in every place the money can be. */
+const perp = (o: Partial<PerpView>, more: Partial<PerpView>[] = [], nav: Partial<Nav> = { panel: { at: "perp", index: 2 } as never }): Make => home(nav, (v) => {
+  const one = { index: 2, address: W[2]!, symbol: "ZEC", long: true, lev: 3, stage: "open", leaving: false, usd: 91_200_000n, at: { wallet: 0n, balance: 0n, trading: 91_170_000n }, ...o } as PerpView;
+  v.perps = [one, ...more.map((x, i) => ({ ...one, index: 3 + i, address: W[3 + i]!, ...x }) as PerpView)];
+  v.terms!.flags = ["perps"];
+});
+const POS = { long: true, size: "0.337", entry: 811.42, mark: 824.1, pnl: 4.27316, liq: 545.2137, funding: -0.0123 }, SHORT = { long: false, size: "123.45", entry: 140.18, mark: 146.02, pnl: -720.948, liq: 196.747, funding: 1.2345 };
+const form = (acts: State["acts"], o: Partial<State> = {}): Make => home({ panel: { at: "perp", index: 2 } as never }, (v) => void (v.terms!.flags = ["perps"]), { acts, ...o });
 /** Dark Supply on the Tiers page: nobody yet, a tier, a tier that waits for its wallets, hiding. */
 const supply = (kind: "none" | "tier" | "waits", nav: Partial<Nav> = {}, acts: State["acts"] = [], main = true): Make => home({ page: "tiers", ...nav }, (v) => {
   token(v);
@@ -116,9 +129,17 @@ const supply = (kind: "none" | "tier" | "waits", nav: Partial<Nav> = {}, acts: S
   v.ops.unshift(op({ id: "d", kind: "hide", step: "wallet", asset: 300, amount: 50_000_000_000n, from: MAIN, seen: true }), op({ id: "h", kind: "hide", step: "done", asset: 300, amount: 50_000_000_000n, from: MAIN, seen: true }));
   if (__SUPPLY__) v.supply = { asset: 300, hidden: mine, nextPeriod: Date.UTC(2027, 0, 2) / 1000, ...(kind === "tier" && { kept: true }), all: { hidden: kind === "none" ? 0n : 38_412_345_678_901n, supply: 999_812_345_678_901n, vault: W[8]! }, ...(kind === "none" ? { next: { ...plans[1]!, more: 46_190_000_000n } } : { tier: plans[1]!, next: { ...plans[2]!, more: 387_614_285_715n }, drops: { of: 9, counted: 7 } }), ...(kind === "waits" && { ticketsFrom: Date.UTC(2027, 0, 2) / 1000 }) };
 }, { acts, main });
+/** The switch in the admin panel is off. */
+const off = (m: Make): Make => () => { const s = m(); s.view!.terms!.flags = s.view!.terms!.flags.filter((x) => x !== "perps"); return { ...s, closed: true }; };
 const AMOUNT = "#amount", ZEC = '[data-test="coin"]', KEY = '[data-test="key-text"]', PHANTOM: [string] = ['[data-test="wallet-Phantom"]'], OPEN: [string] = ['[data-test="key-submit"]'], SAVE: [string] = ['[data-test="save-key"]'], FILE: [string, string] = ['[data-test="key-input"]', "zqash-account-key.json"];
 
 export const states: Record<string, Make> = {
+  ...(__PERPS__ && {
+    "perp-form": form([['[data-test="perp-price"]'], ["#amount", "1"]]), "perp-form-stock": form([['[data-test="perp-market-NVDA"]'], ['[data-test="perp-side-short"]'], ["#amount", "1.2"], ['[data-test="perp-lev-10"]']]), "perp-form-error": form([['[data-test="perp-price"]'], ["#amount", "9"]]), "perp-form-small": form([['[data-test="perp-price"]'], ["#amount", "0.01"]]), "perp-closed": form([], { closed: true }), "wallet-perp": home({ page: "wallets", sel: 2, det: true }, (v) => void (v.terms!.flags = ["perps"])),
+    "perp-swap": perp({ stage: "swap", usd: 0n, sol: S("1.5"), at: { wallet: 0n, balance: 0n, trading: 0n } }), "perp-credit": perp({ stage: "credit", at: { wallet: 0n, balance: 0n, trading: 0n } }), "perp-between": perp({ stage: "in", at: { wallet: 0n, balance: 41_200_000n, trading: 50_000_000n }, problem: "network" }), "perp-open": perp({ position: POS }), "perp-loss": perp({ symbol: "NVDA", long: false, lev: 10, position: SHORT }),
+    "perp-busy": perp({ stage: "out", leaving: true, closed: { size: "0.337" }, problem: "busy", at: { wallet: 0n, balance: 0n, trading: 95_268_000n } }), "perp-moved": perp({ stage: "stopped", problem: "price-moved" }), "perp-refused": perp({ stage: "stopped", problem: "refused" }), "perp-gone": perp({ stage: "stopped", problem: "gone", usd: 1_230_000n, at: { wallet: 0n, balance: 0n, trading: 1_230_000n } }), "perp-lost": perp({ stage: "stopped", problem: "gone", usd: 0n, at: { wallet: 0n, balance: 0n, trading: 0n } }), "perp-country": perp({ stage: "stopped", problem: "country", at: { wallet: 0n, balance: 91_170_000n, trading: 0n } }), "perp-gas": perp({ stage: "sell", leaving: true, problem: "no-gas", at: { wallet: 90_870_000n, balance: 0n, trading: 0n } }),
+    "perp-closing": perp({ stage: "close", leaving: true, position: POS }), "perp-home": perp({ stage: "arrive", leaving: true, usd: 94_968_000n, closed: { size: "0.337", result: 4_068_000n }, at: { wallet: 0n, balance: 0n, trading: 0n } }), "perp-out": perp({ stage: "out", leaving: true, closed: { size: "0.337", result: 4_068_000n }, at: { wallet: 0n, balance: 0n, trading: 95_268_000n } }), "home-perps": perp({ position: POS }, [{ symbol: "NVDA", long: false, lev: 10, position: SHORT }, { index: 1, address: W[1]!, symbol: "BTC", stage: "stopped", problem: "price-moved" }], {}), "wallet-perp-off": off(home({ page: "wallets", sel: 2, det: true })), "wallet-perp-off-open": off(perp({ position: POS }, [], { page: "wallets", sel: 2, det: true })), "perp-form-off": off(form([])), "perp-look-asking": off(form([], { look: "hang" })), "perp-look-failed": off(form([], { look: "fail" })), "perp-open-off": off(perp({ position: POS })), "home-perps-off": off(perp({ position: POS }, [], {})), "home-perp-swap": perp({ stage: "swap", usd: 0n, sol: S("1.5"), at: { wallet: 0n, balance: 0n, trading: 0n } }, [], {}),
+  }),
   ...(__SUPPLY__ && { supply: supply("tier"), "supply-none": supply("none"), "supply-waits": supply("waits"), "supply-hide": supply("tier", { panel: { at: "hide" } }, [["#amount", "50000"]]), "supply-hide-less": supply("none", { panel: { at: "hide" } }, [["#amount", "45000"]]), "supply-hide-guest": supply("none", { panel: { at: "hide" } }, [], false), "supply-op": supply("tier", { panel: { at: "op", id: "d" } }), "supply-done": supply("tier", { panel: { at: "op", id: "h" } }) }),
   drops: drops("on"), "drops-new": drops("off"), "drops-guest": drops("off", false),
   // Before the account. The names are those of the design.

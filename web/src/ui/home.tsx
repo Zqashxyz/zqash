@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Bags } from "../bags/ui.tsx";
 import { Orders } from "../orders/ui.tsx";
+import { Perps } from "../perps/ui.tsx";
 import { config } from "../config.ts";
 import { format, money } from "../lib/money.ts";
 import type { Go } from "../lib/nav.ts";
@@ -130,6 +131,7 @@ export function Home(p: Props) {
       <div className="colm">
         <Balance {...p} />
         {ops.length > 0 && <section className="card list ph en o1" style={{ ...n(1), padding: 6 }} aria-label="In progress">{ops.map((o) => <OpRow key={o.id} o={o} go={go} />)}</section>}
+        {__PERPS__ && !!v.perps?.length && <Perps v={v} go={go} />}
         {__BAGS__ && !!v.bags?.length && <Bags v={v} go={go} />}
         {__ORDERS__ && !!v.orders?.length && <Orders v={v} />}
         <section className="card list hist grow en o3" style={n(3)} aria-labelledby="h-h">

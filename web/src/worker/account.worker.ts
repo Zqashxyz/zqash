@@ -2,13 +2,16 @@
 import "./buffer.ts";
 import { AccountLayout, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { PublicKey, Transaction } from "@solana/web3.js";
-import { Account, AccountKey, SOL, ZEC, coins, decode, encode, exportKeyFile, exportWalletBase58, importKeyFile, isFinal, limits, planSweep, vaultAddress, type MainWallet, type Op } from "../../../packages/account/src/index.ts";
+import { Account, AccountKey, SOL, ZEC, coins, decode, encode, exportKeyFile, SealedStore, exportWalletBase58, importKeyFile, isFinal, limits, planSweep, vaultAddress, type MainWallet, type Op } from "../../../packages/account/src/index.ts";
 import { DeviceVault, IdbStore, openDb, tabLock } from "../../../packages/account/src/browser.ts";
 import { HttpFeed, HttpQuotes, HttpRelay, Rpc, RpcChain, poolConfig, wasmProver } from "../../../services/client/index.ts";
 import wasmUrl from "../../../crates/wasm/js/zqash_prover.wasm?url";
 import { config } from "../config.ts";
 import { BagsDesk } from "../bags/worker.ts";
 import { OrdersDesk } from "../orders/worker.ts";
+import { Gum } from "../perps/api.ts";
+import { PerpsDesk } from "../perps/worker.ts";
+import type { PerpsCommands } from "../perps/types.ts";
 import type { OrdersCommands } from "../orders/types.ts";
 import type { BagsCommands } from "../bags/types.ts";
 import { DropsDesk } from "../drops/worker.ts";
@@ -53,11 +56,13 @@ async function open(k: AccountKey, restored: boolean) {
   const a = await Account.open({ key: k, pool, store, ports: { feed: new HttpFeed(feed), prover, relay, chain, quotes, discount: supply?.discount ?? terms.tiers }, lock: tabLock, depositFeeBps: file.depositFeeBps }, restored);
   await terms.open(k, a, pool, store, tabLock);
   await drops?.open(k, a, pool, store);
+  if (__PERPS__) await openPerps(k, a);
   supply?.open(a);
   key = k;
   account = a;
   push();
   void loop();
+  if (__PERPS__) void perpsLoop();
 }
 function need() {
   if (!account || !key) throw new Error("no-wallet");
@@ -79,6 +84,23 @@ const terms = new Terms({ chain, relay: config.relay, signTx: askTx, signMessage
 const drops = __DROPS__ ? new DropsDesk((from, message) => askPage((signMessage) => ({ signMessage, message, from }))) : null;
 const bags = __BAGS__ ? new BagsDesk({ chain, feed: new HttpFeed(feed), pool }) : null;
 const orders = __ORDERS__ ? new OrdersDesk({ chain, pool }) : null;
+let perps: PerpsDesk | null = null;
+const gum = __PERPS__ ? new Gum(self.location.origin + "/api/v1/perps") : null;
+async function openPerps(k: AccountKey, a: Account) {
+  const scope = { cluster: pool.cluster, pool: pool.pool.toBytes() };
+  perps?.close();
+  perps = new PerpsDesk({ chain, gum: gum!, store: new SealedStore(store, k.storageKey(scope), k.storageName(scope)), lock: tabLock, wallet: (i) => a.walletKey(i), sendBack: async (i) => (await a.sendBack(i), wake()), changed: push });
+  await perps.open();
+}
+/** Its own pace: a position is watched every two seconds. */
+async function perpsLoop() {
+  const mine = perps!;
+  while (account && perps === mine) {
+    await mine.tick().catch(() => {});
+    push();
+    await sleep(mine.busy ? 700 : 3000);
+  }
+}
 const supply = __SUPPLY__ ? new SupplyDesk({ chain, feed: new HttpFeed(feed), terms, changed: () => push() }) : null;
 if (supply) terms.hidden = () => supply.plan;
 const mainWallet = (address: string): MainWallet => ({
@@ -134,6 +156,7 @@ function view(a: Account): View {
     ops: a.operations.filter((o) => !bags?.hidden(o)).filter((o) => !isFinal(o) || (bags && "outs" in o && o.pays && a.operations.some((x) => x.id === o.pays && !isFinal(x))) || o.createdAt > now() - 86_400).map(opView).reverse(),
     ...(bags && { bags: bags.bags(a), labels: bags.labels(a), ...(takeFee !== undefined && { takeFee }) }),
     ...(orders && bags && orderView(a)),
+    ...(__PERPS__ && perps?.busy && { perps: perps.view }),
     ...(supply && supplyView(a)),
   };
 }
@@ -248,7 +271,10 @@ const commands: Impl = {
     wake();
   },
   issue: async (asset, amount, delay) => go(await need().a.issue(asset, amount, delay, await terms.ticket())),
-  sendBack: async (index) => go(await need().a.sendBack(index)),
+  async sendBack(index) {
+    if (perps?.has(index)) throw new Error("busy");
+    return go(await need().a.sendBack(index));
+  },
   async terms(wallet) {
     await terms.setWallet(wallet);
     push();
@@ -262,13 +288,24 @@ const commands: Impl = {
   dropsLeave: async (wallet) => drops!.leave(wallet),
   ...((__BAGS__ ? {
     coinsOn: async (index) => bags!.on(need().a, index),
-    hideAndReturn: async (index, mints) => go(await need().a.sendBack(index, [], mints)),
+    hideAndReturn: async (index, mints) => perps?.has(index) ? Promise.reject(new Error("busy")) : go(await need().a.sendBack(index, [], mints)),
     takeOut: async (asset, amount, delay) => go(await coins.takeOut(need().a, asset, amount, delay, await terms.ticket())),
   } satisfies Pick<Impl, keyof BagsCommands> : {}) as Pick<Impl, keyof BagsCommands>),
   ...((__ORDERS__ ? {
     placeOrder: async (asset, parts, life, worth) => go(await limits.place(need().a, asset, parts, life, worth)),
     cancelOrder: async (id) => go(await limits.cancel(need().a, id)),
   } satisfies Pick<Impl, keyof OrdersCommands> : {}) as Pick<Impl, keyof OrdersCommands>),
+  ...((__PERPS__ ? {
+    perpsGate: () => gum!.gate(),
+    perpsMarkets: () => gum!.markets(),
+    perpsLook: async (index) => (need(), perps!.look(index)),
+    perpsOpen: async (index, o) => {
+      if (need().a.operations.some((x) => x.kind === "return" && x.walletIndex === index && !isFinal(x))) throw new Error("busy");
+      await perps!.start(index, o);
+    },
+    perpsLeave: (index) => perps!.leave(index),
+    perpsAgain: (index, shown) => perps!.again(index, shown),
+  } satisfies Pick<Impl, keyof PerpsCommands> : {}) as Pick<Impl, keyof PerpsCommands>),
   ...((__SUPPLY__ ? {
     supplyBalance: async (wallet) => supply!.balance(wallet),
     async hideTokens(amount, wallet) {
@@ -330,6 +367,8 @@ const commands: Impl = {
     key = account = null;
     terms.close();
     drops?.close();
+    perps?.close();
+    perps = null;
     supply?.close();
     await vault.forget();
     balances.clear();

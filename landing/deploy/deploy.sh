@@ -16,7 +16,7 @@ if [ -n "$token" ]; then
   export ZQASH_CA=$(node src/field.mjs ca <<<"$token") ZQASH_PLANS=$(node src/field.mjs plans <<<"$token")
   echo "token $ZQASH_CA"
 fi
-export ZQASH_SUPPLY=${ZQASH_SUPPLY:-1}
+export ZQASH_SUPPLY=${ZQASH_SUPPLY:-1} ZQASH_PERPS=${ZQASH_PERPS:-1}
 node src/build.mjs
 grep -qF "$(cat dist/csp.txt)" deploy/site.caddy || { echo "the inline script changed: put $(cat dist/csp.txt) into deploy/site.caddy" >&2; exit 1; }
 rel=$(date -u +%Y%m%dT%H%M%SZ)

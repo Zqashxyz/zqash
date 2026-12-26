@@ -6,7 +6,7 @@ const root = new URL("../../", import.meta.url).pathname, out = root + "dist-pan
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out + "/page", { recursive: true });
 await build({
-  absWorkingDir: root, entryPoints: ["tiers/bin/tiers.ts", "tiers/bin/ticket-key.ts", "drops/bin/drops.ts", "admin/bin/admin.ts", "admin/bin/password.ts"], entryNames: "[name]", outdir: out, bundle: true, platform: "node", format: "esm", target: "node24", outExtension: { ".js": ".mjs" }, legalComments: "none",
+  absWorkingDir: root, entryPoints: ["tiers/bin/tiers.ts", "tiers/bin/ticket-key.ts", "drops/bin/drops.ts", "perps/bin/perps.ts", "admin/bin/admin.ts", "admin/bin/password.ts"], entryNames: "[name]", outdir: out, bundle: true, platform: "node", format: "esm", target: "node24", outExtension: { ".js": ".mjs" }, legalComments: "none",
   alias: { "bigint-buffer": root + "node_modules/bigint-buffer/dist/browser.js" },
   banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url), __filename = import.meta.filename, __dirname = import.meta.dirname;' },
 });

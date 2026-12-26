@@ -49,6 +49,7 @@ What makes it work:
 - **Hidden bags.** A coin bought on a fresh wallet can be hidden unsold and taken out later to another fresh wallet. Only plain coins are accepted: no mint or freeze authority, no transfer fee, no hook.
 - **Dark orders.** Set a target for a hidden coin and close the tab. The program refuses a sale below the target. The target is not visible on the chain until its part is sold.
 - **Dark Supply.** $ZQASH can be hidden from the main wallet and still counts for a tier and for drops. The browser proves that at least the amount of the tier is hidden and unspent, not the exact amount. Our service checks this proof, it does not go to Solana and the program on mainnet is the same as before.
+- **Dark perps.** Long or short from a fresh wallet on ZEC, SOL, BTC, ETH, NVDA and SPCX. Closing sends the money back to the hidden balance. The exchange is GUM Perps, a separate service that we do not run: it holds the margin while you trade, and it is closed in some countries. The program on mainnet is the same as before.
 - **ZEC and SOL.** A ZEC balance can pay out as a wallet that holds SOL. If the swap does not meet your minimum in time, the ZEC returns to the hidden balance.
 
 ### What is quantum-safe and what is not
@@ -59,7 +60,7 @@ Mainnet uses parameter set 3: 111 proven bits against a classical computer, with
 
 ### What stays visible
 
-Deposits and payouts are public: address, amount and time. Taking out the exact amount you put in, or doing it right away, can still point to you. Hiding a coin and taking it out are public too: the coin, the amount and the wallet. So are the coin, the amount and the deadline of an order. The full list is on the How it works page, [zqash.xyz/how-it-works](https://zqash.xyz/how-it-works).
+Deposits and payouts are public: address, amount and time. Taking out the exact amount you put in, or doing it right away, can still point to you. Hiding a coin and taking it out are public too: the coin, the amount and the wallet. So are the coin, the amount and the deadline of an order. A perp shows the fresh wallet, its transfers to and from GUM, its orders and its position. The full list is on the How it works page, [zqash.xyz/how-it-works](https://zqash.xyz/how-it-works).
 
 ## Program
 

@@ -2,6 +2,7 @@
 // keys only on an explicit click on "copy" (keyText, walletSecret).
 import type { BagView, BagsCommands, CoinLabel } from "./bags/types.ts";
 import type { Market, OrderView, OrdersCommands } from "./orders/types.ts";
+import type { PerpView, PerpsCommands } from "./perps/types.ts";
 import type { DropsCommands } from "./drops/types.ts";
 import type { SupplyCommands, SupplyView } from "./supply/types.ts";
 import type { TermsCommands, TermsView } from "./token/types.ts";
@@ -76,6 +77,7 @@ export interface View {
   market?: Market;
   solUsd?: number;
   prices?: Record<number, number>;
+  perps?: PerpView[];
   /** the token of the project, hidden: by everyone and by this account */
   supply?: SupplyView;
 }
@@ -100,7 +102,7 @@ export interface Inspect {
   extra: bigint;
   tokens: { mint: string; amount: bigint }[];
 }
-export interface Commands extends TermsCommands, DropsCommands, BagsCommands, OrdersCommands, SupplyCommands {
+export interface Commands extends TermsCommands, DropsCommands, BagsCommands, OrdersCommands, SupplyCommands, PerpsCommands {
   boot(): { hasKey: boolean };
   create(): void;
   /** The key file. The page hands it to the browser or to the share sheet and does not read it. */

@@ -6,6 +6,7 @@ import { money } from "../lib/money.ts";
 import { saveFile } from "../lib/keyfile.ts";
 import type { Go } from "../lib/nav.ts";
 import { liveOps, returning, waiting, worth } from "../lib/stats.ts";
+import { perpsOn } from "../perps/types.ts";
 import { forgetWallet } from "../lib/wallet.ts";
 import type { HistoryView, View, WalletView } from "../protocol.ts";
 import type { IconName } from "./icons.ts";
@@ -32,7 +33,7 @@ export function Wallets({ v, go, sel, det, phone, back }: { v: View; go: Go; sel
 }
 function Detail({ v, w, go, back }: { v: View; w: WalletView; go: Go; back?: () => void }) {
   const [app, setApp] = useState(config.wallets[0]!), [shown, setShown] = useState(""), [copied, setCopied] = useState(false);
-  const busy = returning(v, w), op = waiting(v, w), own = v.history.filter((x) => x.walletIndex === w.index), active = w.state === "active", gone = w.state === "returned";
+  const busy = returning(v, w), op = waiting(v, w), own = v.history.filter((x) => x.walletIndex === w.index), active = w.state === "active", gone = w.state === "returned", perp = __PERPS__ && v.perps?.find((x) => x.index === w.index);
   useEffect(() => void client.inspect(w.index).catch(() => {}), [w.index]);
   async function copyKey() {
     const k = await client.walletSecret(w.index);
@@ -54,6 +55,9 @@ function Detail({ v, w, go, back }: { v: View; w: WalletView; go: Go; back?: () 
         <Out className="btn w" href={solscan("account", w.address)}><Icon n="external-link" c="s" />Open on Solscan</Out>
         {active && (busy ? <Action run={() => go.op(busy.id)}>Sending it back…</Action> : <Action run={() => go.sendBack(w.index)} data-test="send-back"><Icon n="undo-2" c="s" />Send it back</Action>)}
       </div>
+      {__PERPS__ && active && !busy && (perp || perpsOn(v)) && <Action kind="w" run={() => go.panel({ at: "perp", index: w.index })} data-test="go-perp"><Icon n="layers" c="s" />{perp ? "See your perp" : "Open a perp"}</Action>}
+      {/* The switch is off and this device knows nothing: a position opened on another one must still have a way out. GUM is asked about this wallet only after the click. */}
+      {__PERPS__ && active && !busy && !perp && !perpsOn(v) && <p className="hint">Opened a perp from this wallet on another device? <button type="button" className="link" onClick={() => go.panel({ at: "perp", index: w.index })} data-test="find-perp">Find it</button></p>}
       {active && <p className="hint">Always return money this way. A direct transfer to your main wallet links the two.</p>}
       {w.state === "coming" ? <>
         <p className="txt">{op?.step === "scheduled" ? `${money(w.issued || op.amount, w.issued ? 1 : op.asset)} leaves the pool at a random time. The proof is ready, so you can close this tab.` : "It arrives with SOL on it."}</p>

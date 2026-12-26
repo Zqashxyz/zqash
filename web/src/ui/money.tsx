@@ -142,6 +142,7 @@ export function SendBack({ v, w, paused, back, onStart }: { v: View; w: WalletVi
   // Known at build time: without the update neither the hook nor its code is there.
   const on = bagsOn(v), coins = __BAGS__ ? useCoins(w.index, on) : null, hide = coins?.hide ?? [];
   const all = x && x.sol + x.extra, few = all !== undefined && all < 1_100_000n && !hide.length, t = on ? 0 : (x?.tokens.length ?? 0);
+  if (__PERPS__ && v.perps?.some((p) => p.index === w.index)) return <Panel id={"confirm" + w.index} title="Send it back" back={back} size="md"><p className="txt" data-test="perp-first">There is a perp on this wallet. Close it first, the money comes back with it.</p></Panel>;
   return (
     <Panel id={"confirm" + w.index} title="Send it back" back={back} size={__BAGS__ && coins?.list?.length ? "lg" : "md"} foot={<Action kind="y" disabled={all === undefined || few || paused || (on && !coins?.list)} run={async () => onStart(await (__BAGS__ && hide.length ? client.hideAndReturn(w.index, hide.map((c) => c.mint)) : client.sendBack(w.index)))} data-test="send-back-confirm">Send it back</Action>}>
       {paused && <p className="note" role="status">The pool isn't taking money in right now. It stays on this wallet, and only you have its key.</p>}

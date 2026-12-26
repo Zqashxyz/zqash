@@ -25,7 +25,7 @@ for (const width of [1440, 390]) {
     assert.equal(l.all.filter((h) => h === GIT).length, 1, path + " GitHub");
     await p.locator(".foot").screenshot({ path: `${shots}/${width}-footer.png` });
     assert.equal(l.robots, path === "/preview.html" ? "noindex" : ""); assert.equal(l.og, "https://zqash.xyz/assets/og.png");
-    for (const h of l.all) { const u = new URL(h); if (u.host === own) files.add(u.pathname + u.search); else assert.ok(h === APP || h === X || h === GIT || h.startsWith("https://pump.fun/coin/") || TERMINALS.includes(h), "unknown link " + h); }
+    for (const h of l.all) { const u = new URL(h); if (u.host === own) files.add(u.pathname + u.search); else assert.ok(h === APP || h === X || h === GIT || h.startsWith("https://pump.fun/coin/") || TERMINALS.includes(h) || h === "https://db-ip.com/", "unknown link " + h); }
     // Scroll through, so that everything appears
     for (let y = 0, h = await p.evaluate(() => document.documentElement.scrollHeight); y < h; y += 500) { await p.evaluate((y) => scrollTo({ top: y, behavior: "instant" }), y); await p.waitForTimeout(90); }
     await p.waitForTimeout(700);

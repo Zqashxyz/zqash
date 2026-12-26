@@ -1,5 +1,5 @@
 {
   "extends": "../packages/account/tsconfig.json",
   "compilerOptions": { "types": ["node"], "allowJs": true, "checkJs": false },
-  "include": ["src", "client", "test", "scripts", "tiers", "drops", "admin", "hold"]
+  "include": ["src", "client", "test", "scripts", "tiers", "drops", "perps", "admin", "hold"]
 }

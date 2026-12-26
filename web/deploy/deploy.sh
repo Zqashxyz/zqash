@@ -17,7 +17,8 @@ export VITE_LOGIN=${VITE_LOGIN:-privy}
 export VITE_PRIVY_APP_ID=${VITE_PRIVY_APP_ID:-${ZQASH_PRIVY_APP_ID:-}}
 if [ "$VITE_LOGIN" = privy ] && [ -z "$VITE_PRIVY_APP_ID" ]; then echo "VITE_PRIVY_APP_ID is not set" >&2; exit 1; fi
 # The Drops page is a part of the app, the admin panel decides whether it is shown.
-export VITE_DROPS=${VITE_DROPS:-1} VITE_BAGS=${VITE_BAGS:-1} VITE_ORDERS=${VITE_ORDERS:-1} VITE_SUPPLY=${VITE_SUPPLY:-1}
+# Never build without perps while people may hold open positions: the button that closes them is a part of the site.
+export VITE_DROPS=${VITE_DROPS:-1} VITE_BAGS=${VITE_BAGS:-1} VITE_ORDERS=${VITE_ORDERS:-1} VITE_SUPPLY=${VITE_SUPPLY:-1} VITE_PERPS=${VITE_PERPS:-1}
 npm test
 npm run build
 rel=$(date -u +%Y%m%dT%H%M%SZ)
@@ -28,6 +29,7 @@ run "set -e; cd $R/web; if [ -e current ]; then for d in assets worker; do cp -n
 # While app.zqash.xyz shows mainnet (deploy/zqash.sh ... network), app.caddy of devnet only points to the other copy and its own settings lie in app.caddy.devnet.
 # The site of mainnet talks to another node and lies in another folder.
 node="https://api.devnet.solana.com"; [ "${VITE_NETWORK:-devnet}" != mainnet ] || node="https://solana-rpc.publicnode.com https://solana.api.pocket.network"
+[ "$VITE_PERPS" != 1 ] || node="$node $(cat deploy/perps.csp)"
 sed "s|https://api.devnet.solana.com|$node|; s|/opt/zqash/|$R/|g" deploy/app.caddy | ssh -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes "$host" "f=$R/etc/app.caddy; [ ! -f \$f.devnet ] || f=\$f.devnet; cat > \$f; chmod a+r \$f"
 # Caddy sees the new files at once. Settings need a reload only if app.caddy changed: systemctl reload caddy
 echo "release $rel"

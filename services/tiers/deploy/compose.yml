@@ -41,6 +41,21 @@ services:
       - "${ZQASH_ROOT:-/opt/zqash}/data/background:/background"
       - "${ZQASH_ROOT:-/opt/zqash}/data/drops-panel:/drops"
       - "${ZQASH_ROOT:-/opt/zqash}/keys/admin:/password:ro"
+  # Starts only with "docker compose --profile perps up -d perps". No data folder, no keys, no settings of the others: it has nowhere to write.
+  # The file of countries comes from perps/deploy/countries.sh.
+  perps:
+    <<: *service
+    profiles: ["perps"]
+    env_file: []
+    environment:
+      ZQASH_SETTINGS: /settings/settings.json
+      ZQASH_BEHIND_PROXY: "1"
+      ZQASH_PERPS_PORT: "${ZQASH_PERPS_PORT:-8733}"
+    command: ["node", "--disable-warning=ExperimentalWarning", "/panel/current/perps.mjs"]
+    volumes:
+      - "${ZQASH_ROOT:-/opt/zqash}/panel:/panel:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/settings:/settings:ro"
+      - "${ZQASH_ROOT:-/opt/zqash}/data/countries:/countries:ro"
   # Starts only with "docker compose --profile drops up -d drops". The only service that sees the treasury key.
   drops:
     <<: *service

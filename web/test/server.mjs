@@ -9,7 +9,8 @@ const type = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".
 export const serve = (port = 0, dir = "dist", page = "page") =>
   new Promise((ok) => {
     const file = readFileSync(root + "deploy/app.caddy", "utf8"), caddy = process.env.VITE_NETWORK === "mainnet" ? file.replaceAll("https://api.devnet.solana.com", "https://solana-rpc.publicnode.com https://solana.api.pocket.network") : file;
-    const csp = (n) => caddy.match(new RegExp(`header @${n} Content-Security-Policy "([^"]+)"`))[1];
+    const more = process.env.VITE_PERPS === "1" ? " " + readFileSync(root + "deploy/perps.csp", "utf8").trim() : "";
+    const csp = (n) => caddy.match(new RegExp(`header @${n} Content-Security-Policy "([^"]+)"`))[1] + (n === "worker" ? more : "");
     const s = createServer((q, r) => {
       let p = new URL(q.url, "http://x").pathname;
       if (p === "/") p = dir === "dist-states" ? "/test/states.html" : "/index.html";

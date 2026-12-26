@@ -8,6 +8,7 @@ import { Order } from "./orders/ui.tsx";
 import { HideTokens, Supply } from "./supply/ui.tsx";
 import { supplyOf } from "./supply/types.ts";
 import { ordersOn } from "./orders/types.ts";
+import { Perp } from "./perps/ui.tsx";
 import { DROPS, FLAG } from "./drops/types.ts";
 import type { Go, Nav } from "./lib/nav.ts";
 import { isEmpty, isLoading, liveOps } from "./lib/stats.ts";
@@ -106,6 +107,8 @@ function App() {
     connect,
   };
   const op = inside && nav.panel?.at === "op" ? v.ops.find((o) => nav.panel?.at === "op" && o.id === nav.panel.id) : undefined, ready = op?.kind === "issue" && op.step === "done" ? op : undefined;
+  const home = __PERPS__ && inside && nav.panel?.at === "perp" ? v.ops.find((o) => o.kind === "return" && nav.panel?.at === "perp" && o.walletIndex === nav.panel.index) : undefined;
+  useEffect(() => { if (__PERPS__ && home) go.op(home.id); }, [home?.id]);
   // An operation leaves the list a day after it ended.
   const panel = nav.panel?.at === "op" && !op ? undefined : nav.panel, sheet = inside && phone && !!panel;
 
@@ -122,7 +125,7 @@ function App() {
     document.title = !inside ? "Zqash. Quantum Zcash for Solana. Trade anywhere." : `${ready ? "Your wallet is ready" : TITLES[nav.page]} · Zqash`;
   });
   // A new card or a new step before the account: keyboard and screen readers start from its title.
-  const spot = panel && (panel.at === "op" ? panel.id : panel.at === "confirm" ? panel.index : panel.at === "take" || panel.at === "order" ? panel.at + panel.asset : panel.at);
+  const spot = panel && (panel.at === "op" ? panel.id : panel.at === "confirm" ? panel.index : __PERPS__ && panel.at === "perp" ? "perp" + panel.index : panel.at === "take" || panel.at === "order" ? panel.at + panel.asset : panel.at);
   useEffect(() => { if (spot !== undefined && !ready) document.getElementById("h-p")?.focus({ preventScroll: true }); }, [spot]);
   useEffect(() => { if (!inside) document.querySelector<HTMLElement>("#start h1[tabindex]")?.focus({ preventScroll: true }); }, [inside, nav.start, v?.backedUp]);
   useEffect(() => {
@@ -196,6 +199,12 @@ function Inside({ v, main: { current: main, ...state }, nav, panel, phone, go, c
       case "withdraw": return <Withdraw v={v} max={max} back={go.close} onStart={go.op} />;
       case "pick": return <PickBack v={v} back={go.close} go={go} />;
       case "confirm": if (wallet) return <SendBack key={wallet.index} v={v} w={wallet} paused={!!t?.paused} back={go.close} onStart={go.op} />; break;
+      case "perp": {
+        const x = __PERPS__ && v.wallets.find((y) => y.index === panel.index), p = __PERPS__ && v.perps?.find((y) => y.index === panel.index);
+        // The perp has come back: its wallet goes into the hidden balance now.
+        if (__PERPS__ && x && (p || x.state === "active") && !v.ops.some((o) => o.kind === "return" && o.walletIndex === x.index)) return <Perp key={x.index} v={v} w={x} p={p || undefined} back={go.close} go={go} />;
+        break;
+      }
       case "take": {
         const b = __BAGS__ && v.bags?.find((x) => x.asset === panel.asset);
         if (__BAGS__ && b) return <Take key={b.asset} v={v} b={b} main={main} back={go.close} go={go} onStart={go.op} />;

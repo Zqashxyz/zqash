@@ -5,6 +5,12 @@ handle @drops {
 	uri strip_prefix /api
 	reverse_proxy 127.0.0.1:8732
 }
+# Perps: a process that knows nothing about main wallets. It keeps no record of who asks. Until it runs, this answers 502.
+@perps path /api/v1/perps /api/v1/perps/*
+handle @perps {
+	uri strip_prefix /api
+	reverse_proxy 127.0.0.1:8733
+}
 handle_path /api/* {
 	reverse_proxy 127.0.0.1:8730
 }
